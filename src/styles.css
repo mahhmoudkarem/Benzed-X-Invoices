@@ -1,0 +1,131 @@
+@import 'tailwindcss';
+
+/* ---------- Benzed X brand tokens ---------- */
+@theme {
+  --color-navy: #032c43;
+  --color-royal: #2b78ad;
+  --color-mist: #f5f8fa;
+  --font-sans: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, system-ui, sans-serif;
+}
+
+/* Fonts are self-hosted so the UI looks the same offline. */
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  src: url('/fonts/IBMPlexSansArabic-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  src: url('/fonts/IBMPlexSansArabic-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  src: url('/fonts/IBMPlexSansArabic-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  src: url('/fonts/IBMPlexSansArabic-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-mist font-sans text-[15px] text-slate-800 antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-royal;
+  }
+  input[type='date'] {
+    min-height: 2.75rem;
+  }
+}
+
+@layer components {
+  .page-title {
+    @apply text-2xl font-bold leading-tight text-navy sm:text-3xl;
+  }
+  .card {
+    @apply rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(8,36,75,0.04),0_8px_24px_-12px_rgba(8,36,75,0.12)] sm:p-6;
+  }
+  .card-title {
+    @apply mb-4 text-lg font-bold text-navy;
+  }
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold transition select-none disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply bg-royal text-white shadow-sm hover:bg-[#23648f] active:bg-navy;
+  }
+  .btn-secondary {
+    @apply border border-slate-200 bg-white text-navy hover:border-royal hover:text-royal;
+  }
+  .btn-ghost {
+    @apply text-navy hover:bg-mist;
+  }
+  .btn-danger {
+    @apply bg-red-700 text-white hover:bg-red-800;
+  }
+  .btn-icon {
+    @apply inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition hover:bg-mist hover:text-navy;
+  }
+  .field-label {
+    @apply mb-1.5 block text-sm font-semibold text-slate-700;
+  }
+  .field-optional {
+    @apply text-xs font-normal text-slate-400;
+  }
+  .field-hint {
+    @apply mt-1 text-xs text-slate-500;
+  }
+  .field-error {
+    @apply mt-1 text-sm font-medium text-red-700;
+  }
+  .input {
+    @apply block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 transition focus:border-royal focus:outline-none focus:ring-4 focus:ring-royal/15 disabled:text-slate-500;
+  }
+  .input-error {
+    @apply border-red-500 focus:border-red-600 focus:ring-red-500/15;
+  }
+  .check {
+    @apply flex cursor-pointer items-start gap-3 rounded-xl px-1 py-1 text-[15px] text-slate-700;
+  }
+  .check input {
+    @apply mt-1 h-4 w-4 shrink-0 accent-royal;
+  }
+  .nav-link {
+    @apply flex min-h-11 items-center gap-3 rounded-xl px-3 font-medium text-slate-700 transition hover:bg-mist hover:text-navy;
+  }
+  .nav-link-active {
+    @apply bg-royal text-white hover:bg-royal hover:text-white;
+  }
+  .pill {
+    @apply inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600;
+  }
+  .pill[data-type='quotation'] {
+    @apply bg-royal/10 text-royal;
+  }
+  .pill[data-type='invoice'] {
+    @apply bg-navy text-white;
+  }
+  .pill[data-type='measurement'] {
+    @apply bg-amber-50 text-amber-800;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
