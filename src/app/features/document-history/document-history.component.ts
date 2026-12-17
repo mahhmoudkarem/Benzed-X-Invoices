@@ -148,6 +148,7 @@ import { normalizeDigits } from '../../shared/utilities/number.utils';
               <p class="mt-1 font-bold text-navy" dir="auto">{{ doc.customer.name }}</p>
               @if (doc.customer.attn) { <p class="text-sm text-slate-600" dir="auto">Attn: {{ doc.customer.attn }}</p> }
               @if (doc.customer.phone) { <p class="text-sm text-slate-600" dir="ltr" style="text-align: right">{{ doc.customer.phone }}</p> }
+              @if (doc.customer.email) { <p class="text-sm text-slate-600" dir="ltr" style="text-align: right">{{ doc.customer.email }}</p> }
             </div>
             <div class="rounded-xl bg-mist p-4">
               <p class="text-xs font-bold text-royal">المشروع</p>
@@ -162,7 +163,9 @@ import { normalizeDigits } from '../../shared/utilities/number.utils';
                 <tr class="bg-navy text-sm text-white">
                   <th class="rounded-s-lg px-3 py-2 text-start">#</th>
                   <th class="px-3 py-2 text-start">الخدمة</th>
-                  <th class="rounded-e-lg px-3 py-2 text-end">المبلغ</th>
+                  <th class="px-3 py-2 text-center">الكمية</th>
+                  <th class="px-3 py-2 text-end">سعر الوحدة</th>
+                  <th class="rounded-e-lg px-3 py-2 text-end">الإجمالي</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100">
@@ -175,19 +178,24 @@ import { normalizeDigits } from '../../shared/utilities/number.utils';
                         <p class="whitespace-pre-line text-sm text-slate-500" dir="auto">{{ i.details }}</p>
                       }
                     </td>
-                    <td class="px-3 py-2 text-end font-semibold tabular-nums" dir="ltr" style="text-align: left">{{ i.amount | egp: false }}</td>
+                    <td class="px-3 py-2 text-center tabular-nums">{{ i.quantity ?? 1 }}</td>
+                    <td class="px-3 py-2 tabular-nums" dir="ltr" style="text-align: left">{{ (i.unitPrice ?? i.amount) | egp: false }}</td>
+                    <td class="px-3 py-2 font-semibold tabular-nums" dir="ltr" style="text-align: left">{{ i.amount | egp: false }}</td>
                   </tr>
                 }
               </tbody>
             </table>
           </div>
-          @if (doc.discount) {
-            <div class="mx-5 mt-3 flex justify-between px-4 text-sm">
-              <span class="text-slate-500">Subtotal / خصم</span>
-              <span class="tabular-nums" dir="ltr">{{ doc.subtotal | egp }} − {{ doc.discount | egp }}</span>
-            </div>
-          }
-          <div class="mx-5 mt-3 flex items-center justify-between rounded-xl bg-navy px-4 py-3 text-white">
+          <dl class="mx-5 mt-3 space-y-1 px-4 text-sm">
+            <div class="flex justify-between"><dt class="text-slate-500">Subtotal</dt><dd class="tabular-nums" dir="ltr">{{ doc.subtotal | egp }}</dd></div>
+            @if (doc.discount) {
+              <div class="flex justify-between"><dt class="text-slate-500">خصم</dt><dd class="tabular-nums text-orange-600" dir="ltr">-{{ doc.discount | egp }}</dd></div>
+            }
+            @if (doc.taxAmount) {
+              <div class="flex justify-between"><dt class="text-slate-500">ضريبة {{ doc.taxRate }}%</dt><dd class="tabular-nums" dir="ltr">{{ doc.taxAmount | egp }}</dd></div>
+            }
+          </dl>
+          <div class="mx-5 mt-3 flex items-center justify-between rounded-xl bg-gradient-to-l from-orange-600 to-orange-400 px-4 py-3 text-white">
             <span class="font-semibold">الإجمالي</span>
             <span class="text-lg font-bold tabular-nums" dir="ltr">{{ doc.grandTotal | egp }}</span>
           </div>

@@ -10,7 +10,7 @@ import { DocumentService, DuplicateNumberError } from '../../core/services/docum
 import { DocumentActionsService } from '../../core/services/document-actions.service';
 import { UiService, errorMessage } from '../../core/services/ui.service';
 import { createId } from '../utilities/id.utils';
-import { isValidIsoDate, todayIso } from '../utilities/date.utils';
+import { addDays, isValidIsoDate, todayIso } from '../utilities/date.utils';
 import { roundMoney, sumMoney, toNumber } from '../utilities/number.utils';
 import { ItemGroup, ItemValue, createItemGroup, isBlankItem, itemAmount, toLineItems } from '../utilities/item-form';
 import { ItemsTableComponent } from './items-table.component';
@@ -76,7 +76,7 @@ const DEFAULT_EXTRAS_TITLE = 'HOSTING & DOMAIN (ANNUAL)';
           <div class="min-w-0 space-y-5">
             <section class="card">
               <h2 class="card-title">بيانات المستند</h2>
-              <div class="grid gap-4 sm:grid-cols-2">
+              <div class="grid gap-4 sm:grid-cols-3">
                 <div>
                   <label class="field-label" for="number">رقم {{ meta().labelAr }} <span class="text-red-600">*</span></label>
                   <input id="number" class="input text-left font-semibold" dir="ltr" formControlName="number" [class.input-error]="invalid('number') || numberError()" />
@@ -89,11 +89,15 @@ const DEFAULT_EXTRAS_TITLE = 'HOSTING & DOMAIN (ANNUAL)';
                   }
                 </div>
                 <div>
-                  <label class="field-label" for="date">التاريخ <span class="text-red-600">*</span></label>
+                  <label class="field-label" for="date">تاريخ الإصدار <span class="text-red-600">*</span></label>
                   <input id="date" type="date" class="input" formControlName="date" [class.input-error]="invalid('date')" />
                   @if (invalid('date')) {
                     <p class="field-error">اختر تاريخاً صحيحاً</p>
                   }
+                </div>
+                <div>
+                  <label class="field-label" for="dueDate">{{ type() === 'quotation' ? 'العرض ساري حتى' : 'تاريخ الاستحقاق (Due Date)' }} <span class="field-optional">(اختياري)</span></label>
+                  <input id="dueDate" type="date" class="input" formControlName="dueDate" />
                 </div>
               </div>
             </section>
@@ -117,6 +121,14 @@ const DEFAULT_EXTRAS_TITLE = 'HOSTING & DOMAIN (ANNUAL)';
                   <input id="customerPhone" class="input text-left" dir="ltr" inputmode="tel" formControlName="customerPhone" placeholder="+20 1xx xxx xxxx" />
                 </div>
                 <div>
+                  <label class="field-label" for="customerEmail">الإيميل <span class="field-optional">(اختياري)</span></label>
+                  <input id="customerEmail" class="input text-left" dir="ltr" type="email" formControlName="customerEmail" placeholder="client@example.com" />
+                </div>
+                <div>
+                  <label class="field-label" for="customerAddress">العنوان <span class="field-optional">(اختياري)</span></label>
+                  <input id="customerAddress" class="input" dir="auto" formControlName="customerAddress" placeholder="Cairo, Egypt" />
+                </div>
+                <div>
                   <label class="field-label" for="projectName">اسم المشروع <span class="field-optional">(اختياري)</span></label>
                   <input id="projectName" class="input" dir="auto" formControlName="projectName" />
                 </div>
@@ -130,12 +142,21 @@ const DEFAULT_EXTRAS_TITLE = 'HOSTING & DOMAIN (ANNUAL)';
                   <p class="field-error mt-0">{{ itemsError() }}</p>
                 }
               </div>
-              <app-items-table [items]="form.controls.items" [showErrors]="submitted()" />
-              <div class="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
+              <app-items-table [items]="form.controls.items" [catalog]="catalog()" [showErrors]="submitted()" />
+              <div class="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-3">
                 <div>
                   <label class="field-label" for="discount">خصم (ج.م) <span class="field-optional">(اختياري)</span></label>
                   <input id="discount" appDecimalInput class="input text-left" formControlName="discount" placeholder="0" />
                 </div>
+                <div class="flex items-end pb-3">
+                  <label class="check"><input type="checkbox" formControlName="taxEnabled" /> إضافة ضريبة</label>
+                </div>
+                @if (form.controls.taxEnabled.value) {
+                  <div>
+                    <label class="field-label" for="taxRate">نسبة الضريبة %</label>
+                    <input id="taxRate" appDecimalInput class="input text-left" formControlName="taxRate" placeholder="14" />
+                  </div>
+                }
               </div>
             </section>
 
@@ -167,6 +188,7 @@ const DEFAULT_EXTRAS_TITLE = 'HOSTING & DOMAIN (ANNUAL)';
                 <div class="mt-4">
                   <app-items-table
                     [items]="form.controls.extrasItems"
+                    [catalog]="catalog()"
                     idPrefix="x-"
                     [currency]="form.controls.extrasCurrency.value"
                     titlePlaceholder="مثال: Web Hosting + Domain Name + 2 Business Email Accounts"
@@ -182,14 +204,8 @@ const DEFAULT_EXTRAS_TITLE = 'HOSTING & DOMAIN (ANNUAL)';
             <section class="card">
               <h2 class="card-title">ملاحظات {{ type() === 'quotation' ? 'وشروط' : '' }}</h2>
               <div class="grid gap-4">
-                @if (type() === 'quotation') {
-                  <div>
-                    <label class="field-label" for="validity">مدة صلاحية العرض <span class="field-optional">(اختياري)</span></label>
-                    <input id="validity" class="input" dir="auto" formControlName="validity" placeholder="مثال: 14 days" />
-                  </div>
-                }
                 <div>
-                  <label class="field-label" for="notes">ملاحظات <span class="field-optional">(اختياري)</span></label>
+                  <label class="field-label" for="notes">ملاحظات <span class="field-optional">(كل سطر يظهر كنقطة في الفاتورة)</span></label>
                   <textarea id="notes" rows="3" class="input leading-7" dir="auto" formControlName="notes"></textarea>
                 </div>
                 @if (type() === 'quotation') {
@@ -208,6 +224,9 @@ const DEFAULT_EXTRAS_TITLE = 'HOSTING & DOMAIN (ANNUAL)';
                 <div class="flex justify-between"><dt class="text-slate-500">Subtotal</dt><dd class="font-semibold text-navy tabular-nums" dir="ltr">{{ subtotal() | egp }}</dd></div>
                 @if (discount()) {
                   <div class="flex justify-between"><dt class="text-slate-500">خصم</dt><dd class="font-semibold text-red-700 tabular-nums" dir="ltr">−{{ discount() | egp }}</dd></div>
+                }
+                @if (taxAmount()) {
+                  <div class="flex justify-between"><dt class="text-slate-500">ضريبة {{ taxRateValue() }}%</dt><dd class="font-semibold text-navy tabular-nums" dir="ltr">{{ taxAmount() | egp }}</dd></div>
                 }
               </dl>
               <p class="mt-4 text-sm text-slate-500">الإجمالي</p>
@@ -303,8 +322,13 @@ export class DocumentEditorComponent implements OnInit, CanLeave {
     customerName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
     customerAttn: new FormControl('', { nonNullable: true }),
     customerPhone: new FormControl('', { nonNullable: true }),
+    customerEmail: new FormControl('', { nonNullable: true }),
+    customerAddress: new FormControl('', { nonNullable: true }),
     projectName: new FormControl('', { nonNullable: true }),
+    dueDate: new FormControl('', { nonNullable: true }),
     discount: new FormControl('', { nonNullable: true }),
+    taxEnabled: new FormControl(false, { nonNullable: true }),
+    taxRate: new FormControl('14', { nonNullable: true }),
     notes: new FormControl('', { nonNullable: true }),
     terms: new FormControl('', { nonNullable: true }),
     validity: new FormControl('', { nonNullable: true }),
@@ -319,7 +343,10 @@ export class DocumentEditorComponent implements OnInit, CanLeave {
 
   protected readonly subtotal = computed(() => sumMoney(((this.values().items ?? []) as ItemValue[]).map(itemAmount)));
   protected readonly discount = computed(() => Math.min(this.subtotal(), roundMoney(toNumber(this.values().discount))));
-  protected readonly grandTotal = computed(() => roundMoney(this.subtotal() - this.discount()));
+  protected readonly taxRateValue = computed(() => (this.values().taxEnabled ? toNumber(this.values().taxRate) : 0));
+  protected readonly taxAmount = computed(() => roundMoney(((this.subtotal() - this.discount()) * this.taxRateValue()) / 100));
+  protected readonly grandTotal = computed(() => roundMoney(this.subtotal() - this.discount() + this.taxAmount()));
+  protected readonly catalog = computed(() => this.settings.settings()?.servicesCatalog ?? []);
   protected readonly filledCount = computed(() => ((this.values().items ?? []) as ItemValue[]).filter((v) => !isBlankItem(v)).length);
   protected readonly extrasTotal = computed(() => sumMoney(((this.values().extrasItems ?? []) as ItemValue[]).map(itemAmount)));
 
@@ -328,6 +355,11 @@ export class DocumentEditorComponent implements OnInit, CanLeave {
     this.form.controls.items.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.itemsError.set(null));
     // Keep the suggested number in the document's year while it has not been edited by hand.
     this.form.controls.date.valueChanges.pipe(takeUntilDestroyed()).subscribe(async (date) => {
+      const dueCtrl = this.form.controls.dueDate;
+      if (!this.docId() && dueCtrl.pristine && isValidIsoDate(date)) {
+        const days = this.type() === 'quotation' ? 14 : (this.settings.settings()?.defaultDueDays ?? 7);
+        dueCtrl.setValue(addDays(date, days), { emitEvent: false });
+      }
       const year = Number(date?.slice(0, 4));
       if (!this.docId() && this.form.controls.number.pristine && year > 1999) {
         const next = await this.numbering.next(this.type(), year);
@@ -377,8 +409,13 @@ export class DocumentEditorComponent implements OnInit, CanLeave {
       customerName: '',
       customerAttn: '',
       customerPhone: '',
+      customerEmail: '',
+      customerAddress: '',
       projectName: '',
+      dueDate: addDays(date, quotation ? 14 : (s?.defaultDueDays ?? 7)),
       discount: '',
+      taxEnabled: s?.defaultTaxEnabled ?? false,
+      taxRate: String(s?.defaultTaxRate ?? 14),
       notes: s?.defaultNotes ?? '',
       terms: quotation ? (s?.defaultQuotationTerms ?? '') : '',
       validity: quotation ? (s?.defaultQuotationValidity ?? '') : '',
@@ -409,6 +446,7 @@ export class DocumentEditorComponent implements OnInit, CanLeave {
       ...src,
       number: v.number,
       date: v.date,
+      dueDate: v.dueDate,
       notes: src.notes || v.notes,
       terms: keepTerms ? src.terms || v.terms : v.terms,
       validity: keepTerms ? src.validity || v.validity : v.validity,
@@ -425,8 +463,13 @@ export class DocumentEditorComponent implements OnInit, CanLeave {
       customerName: doc.customer.name,
       customerAttn: doc.customer.attn ?? '',
       customerPhone: doc.customer.phone,
+      customerEmail: doc.customer.email ?? '',
+      customerAddress: doc.customer.address ?? '',
       projectName: doc.project.name,
+      dueDate: doc.dueDate ?? '',
       discount: doc.discount ? String(doc.discount) : '',
+      taxEnabled: !!doc.taxEnabled,
+      taxRate: String(doc.taxRate || this.settings.settings()?.defaultTaxRate || 14),
       notes: doc.notes,
       terms: doc.terms ?? '',
       validity: doc.validity ?? '',
@@ -485,11 +528,15 @@ export class DocumentEditorComponent implements OnInit, CanLeave {
       type: this.type(),
       number: v.number.trim(),
       date: v.date,
-      customer: { name: v.customerName, attn: v.customerAttn, phone: v.customerPhone },
+      dueDate: v.dueDate,
+      customer: { name: v.customerName, attn: v.customerAttn, phone: v.customerPhone, email: v.customerEmail, address: v.customerAddress },
       project: { name: v.projectName, address: this.existing?.project.address ?? '' },
       items,
       subtotal: 0,
       discount: toNumber(v.discount),
+      taxEnabled: v.taxEnabled,
+      taxRate: toNumber(v.taxRate),
+      taxAmount: 0,
       grandTotal: 0,
       extras:
         this.extrasOn() && extrasItems.length

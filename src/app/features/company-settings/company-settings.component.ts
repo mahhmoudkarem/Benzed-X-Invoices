@@ -1,11 +1,34 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { CatalogService } from '../../core/models/document.models';
+import { DEFAULT_SERVICES } from '../../core/models/default-services';
+import { SERVICE_ICONS } from '../../shared/utilities/pdf-icons';
+import { createId } from '../../shared/utilities/id.utils';
+import { toNumber } from '../../shared/utilities/number.utils';
 import { CompanySettingsService, DEFAULT_LOGO_ON_DARK_URL, DEFAULT_LOGO_URL } from '../../core/services/company-settings.service';
 import { BackupFile, BackupService, BackupValidationError } from '../../core/services/backup.service';
 import { UiService, errorMessage } from '../../core/services/ui.service';
 import { IconComponent } from '../../shared/components/icon.component';
 import { ArDatePipe } from '../../shared/pipes/format.pipes';
 import { readFileAsText, saveBlob } from '../../shared/utilities/file.utils';
+
+type ServiceGroup = FormGroup<{
+  id: FormControl<string>;
+  title: FormControl<string>;
+  description: FormControl<string>;
+  icon: FormControl<string>;
+  unitPrice: FormControl<string>;
+}>;
+
+function serviceGroup(x: CatalogService): ServiceGroup {
+  return new FormGroup({
+    id: new FormControl(x.id || createId(), { nonNullable: true }),
+    title: new FormControl(x.title, { nonNullable: true }),
+    description: new FormControl(x.description, { nonNullable: true }),
+    icon: new FormControl(x.icon || 'sparkles', { nonNullable: true }),
+    unitPrice: new FormControl(x.unitPrice ? String(x.unitPrice) : '', { nonNullable: true }),
+  });
+}
 
 @Component({
   selector: 'app-company-settings',
@@ -107,10 +130,6 @@ import { readFileAsText, saveBlob } from '../../shared/utilities/file.utils';
               <input id="validity" class="input" dir="auto" formControlName="defaultQuotationValidity" placeholder="مثال: 15 يوم من تاريخه" />
             </div>
             <div class="sm:col-span-2">
-              <label class="field-label" for="footerNote">جملة التذييل في الفاتورة</label>
-              <input id="footerNote" class="input" dir="auto" formControlName="footerNote" placeholder="Thank you for your business!" />
-            </div>
-            <div class="sm:col-span-2">
               <label class="field-label" for="defaultNotes">الملاحظات الافتراضية</label>
               <textarea id="defaultNotes" rows="3" class="input leading-7" dir="auto" formControlName="defaultNotes"></textarea>
               <p class="field-hint">تُضاف تلقائياً لكل مستند جديد ويمكن تعديلها داخل المستند.</p>
@@ -122,30 +141,110 @@ import { readFileAsText, saveBlob } from '../../shared/utilities/file.utils';
           </div>
         </section>
 
-        <section class="card" formGroupName="signature">
-          <h2 class="card-title">قسم التوقيع في ملفات PDF</h2>
-          <div class="grid gap-3">
-            <label class="check"><input type="checkbox" formControlName="enabled" /> إظهار قسم التوقيع في آخر الفاتورة / عرض السعر</label>
-          </div>
-          @if (form.controls.signature.controls.enabled.value) {
-          <div class="mt-3 grid gap-3 border-t border-slate-100 pt-3">
-            <label class="check"><input type="checkbox" formControlName="showCompanyStamp" /> إظهار مكان لختم الشركة</label>
-            <label class="check"><input type="checkbox" formControlName="showCustomerSignature" /> إظهار توقيع موافقة العميل في عروض الأسعار</label>
-            <label class="check"><input type="checkbox" formControlName="showSignatoryName" /> طباعة اسم ووظيفة المسؤول تحت التوقيع</label>
-          </div>
-          @if (form.controls.signature.controls.showSignatoryName.value) {
-            <div class="mt-4 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label class="field-label" for="signatoryName">اسم المسؤول</label>
-                <input id="signatoryName" class="input" dir="auto" formControlName="signatoryName" />
-              </div>
-              <div>
-                <label class="field-label" for="signatoryTitle">الوظيفة</label>
-                <input id="signatoryTitle" class="input" dir="auto" formControlName="signatoryTitle" placeholder="General Manager" />
-              </div>
+        <section class="card">
+          <h2 class="card-title">رأس الفاتورة</h2>
+          <div class="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label class="field-label" for="wordmarkMain">الاسم الكبير</label>
+              <input id="wordmarkMain" class="input text-left font-bold" dir="ltr" formControlName="wordmarkMain" />
             </div>
-          }
-          }
+            <div>
+              <label class="field-label" for="wordmarkAccent">الحرف الملوّن</label>
+              <input id="wordmarkAccent" class="input text-left font-bold text-orange-600" dir="ltr" formControlName="wordmarkAccent" />
+            </div>
+            <div>
+              <label class="field-label" for="wordmarkSub">السطر التاني</label>
+              <input id="wordmarkSub" class="input text-left" dir="ltr" formControlName="wordmarkSub" />
+            </div>
+            <div class="sm:col-span-3">
+              <label class="field-label" for="tagline">الوصف (يمين الهيدر)</label>
+              <input id="tagline" class="input text-left" dir="ltr" formControlName="tagline" />
+            </div>
+            <div class="sm:col-span-3">
+              <label class="field-label" for="servicesLine">سطر الخدمات</label>
+              <input id="servicesLine" class="input text-left" dir="ltr" formControlName="servicesLine" />
+            </div>
+            <div class="sm:col-span-3">
+              <label class="field-label" for="website">الموقع الإلكتروني <span class="field-optional">(يظهر في الفوتر)</span></label>
+              <input id="website" class="input text-left" dir="ltr" formControlName="website" placeholder="www.example.com" />
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">الضريبة وتاريخ الاستحقاق</h2>
+          <div class="grid gap-4 sm:grid-cols-3">
+            <label class="check self-end pb-3"><input type="checkbox" formControlName="defaultTaxEnabled" /> إضافة ضريبة للفواتير الجديدة</label>
+            <div>
+              <label class="field-label" for="defaultTaxRate">نسبة الضريبة %</label>
+              <input id="defaultTaxRate" class="input text-left" dir="ltr" inputmode="decimal" formControlName="defaultTaxRate" />
+            </div>
+            <div>
+              <label class="field-label" for="defaultDueDays">الاستحقاق بعد (يوم)</label>
+              <input id="defaultDueDays" class="input text-left" dir="ltr" inputmode="numeric" formControlName="defaultDueDays" />
+            </div>
+          </div>
+        </section>
+
+        <section class="card" formGroupName="payment">
+          <h2 class="card-title">طرق الدفع (تظهر أسفل الفاتورة)</h2>
+          <div class="grid gap-5">
+            <fieldset class="rounded-xl border border-slate-200 p-4" formGroupName="instapay">
+              <label class="check font-semibold text-navy"><input type="checkbox" formControlName="enabled" /> InstaPay</label>
+              <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <div><label class="field-label" for="ipPhone">الرقم</label><input id="ipPhone" class="input text-left" dir="ltr" formControlName="phone" /></div>
+                <div><label class="field-label" for="ipHandle">عنوان الدفع (IPA)</label><input id="ipHandle" class="input text-left" dir="ltr" formControlName="handle" /></div>
+              </div>
+            </fieldset>
+            <fieldset class="rounded-xl border border-slate-200 p-4" formGroupName="bank">
+              <label class="check font-semibold text-navy"><input type="checkbox" formControlName="enabled" /> تحويل بنكي</label>
+              <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <div><label class="field-label" for="bankName">اسم البنك</label><input id="bankName" class="input text-left" dir="ltr" formControlName="bankName" /></div>
+                <div><label class="field-label" for="bankHolder">اسم صاحب الحساب</label><input id="bankHolder" class="input text-left" dir="ltr" formControlName="holder" /></div>
+                <div><label class="field-label" for="bankAcc">رقم الحساب</label><input id="bankAcc" class="input text-left" dir="ltr" formControlName="accountNumber" /></div>
+                <div><label class="field-label" for="bankIban">IBAN</label><input id="bankIban" class="input text-left" dir="ltr" formControlName="iban" /></div>
+              </div>
+            </fieldset>
+            <fieldset class="rounded-xl border border-slate-200 p-4" formGroupName="wallet">
+              <label class="check font-semibold text-navy"><input type="checkbox" formControlName="enabled" /> محفظة إلكترونية</label>
+              <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <div><label class="field-label" for="walletLabel">الاسم</label><input id="walletLabel" class="input text-left" dir="ltr" formControlName="label" /></div>
+                <div><label class="field-label" for="walletNumber">الرقم</label><input id="walletNumber" class="input text-left" dir="ltr" formControlName="number" /></div>
+              </div>
+            </fieldset>
+            <fieldset class="rounded-xl border border-slate-200 p-4" formGroupName="cash">
+              <label class="check font-semibold text-navy"><input type="checkbox" formControlName="enabled" /> كاش</label>
+              <div class="mt-3"><label class="field-label" for="cashNote">ملاحظة</label><input id="cashNote" class="input text-left" dir="ltr" formControlName="note" /></div>
+            </fieldset>
+          </div>
+        </section>
+
+        <section class="card" id="services">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="card-title mb-1">قائمة الخدمات الجاهزة</h2>
+              <p class="text-sm text-slate-500">تظهر في الدروب داون عند إضافة بند. الاسم والوصف يُطبعوا في الفاتورة. السعر الافتراضي اختياري.</p>
+            </div>
+            <button type="button" class="btn btn-ghost text-sm" (click)="resetServices()">استرجاع القائمة الافتراضية</button>
+          </div>
+          <div class="divide-y divide-slate-100" formArrayName="servicesCatalog">
+            @for (g of services.controls; track g.controls.id.value; let i = $index) {
+              <div class="grid gap-2 py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.5fr)_8rem_6.5rem_2.5rem]" [formGroupName]="i">
+                <input class="input text-left font-semibold" dir="auto" formControlName="title" placeholder="Service name" [attr.aria-label]="'اسم الخدمة ' + (i + 1)" />
+                <input class="input text-left text-sm" dir="auto" formControlName="description" placeholder="Short description" [attr.aria-label]="'وصف الخدمة ' + (i + 1)" />
+                <select class="input px-2 text-sm" formControlName="icon" [attr.aria-label]="'أيقونة الخدمة ' + (i + 1)">
+                  @for (ic of iconOptions; track ic.key) {
+                    <option [value]="ic.key">{{ ic.label }}</option>
+                  }
+                </select>
+                <input class="input text-left" dir="ltr" inputmode="decimal" formControlName="unitPrice" placeholder="السعر" [attr.aria-label]="'سعر الخدمة ' + (i + 1)" />
+                <button type="button" class="btn-icon text-slate-400 hover:text-red-700" (click)="removeService(i)" [attr.aria-label]="'حذف الخدمة ' + (i + 1)">
+                  <app-icon name="trash" [size]="18" />
+                </button>
+              </div>
+            }
+          </div>
+          <button type="button" class="btn btn-secondary mt-3" (click)="addService()"><app-icon name="plus" [size]="18" /> إضافة خدمة</button>
         </section>
 
         <div class="flex justify-end">
@@ -200,9 +299,9 @@ export class CompanySettingsComponent implements OnInit {
 
   protected readonly logo = signal('');
   protected readonly logoOnDark = signal('');
+  protected readonly iconOptions = SERVICE_ICONS;
   protected readonly logoSlots = [
-    { key: 'logo' as const, label: 'الشعار العادي (التطبيق — خلفية فاتحة)', dark: false },
-    { key: 'logoOnDark' as const, label: 'الشعار الأبيض (رأس الفاتورة الكحلي)', dark: true },
+    { key: 'logo' as const, label: 'الشعار (التطبيق ورأس الفاتورة)', dark: false },
   ];
   protected readonly saving = signal(false);
   protected readonly working = signal(false);
@@ -222,6 +321,39 @@ export class CompanySettingsComponent implements OnInit {
     defaultQuotationTerms: new FormControl('', { nonNullable: true }),
     defaultQuotationValidity: new FormControl('', { nonNullable: true }),
     footerNote: new FormControl('', { nonNullable: true }),
+    website: new FormControl('', { nonNullable: true }),
+    wordmarkMain: new FormControl('', { nonNullable: true }),
+    wordmarkAccent: new FormControl('', { nonNullable: true }),
+    wordmarkSub: new FormControl('', { nonNullable: true }),
+    tagline: new FormControl('', { nonNullable: true }),
+    servicesLine: new FormControl('', { nonNullable: true }),
+    defaultTaxEnabled: new FormControl(true, { nonNullable: true }),
+    defaultTaxRate: new FormControl('14', { nonNullable: true }),
+    defaultDueDays: new FormControl('7', { nonNullable: true }),
+    payment: new FormGroup({
+      instapay: new FormGroup({
+        enabled: new FormControl(true, { nonNullable: true }),
+        phone: new FormControl('', { nonNullable: true }),
+        handle: new FormControl('', { nonNullable: true }),
+      }),
+      wallet: new FormGroup({
+        enabled: new FormControl(false, { nonNullable: true }),
+        label: new FormControl('', { nonNullable: true }),
+        number: new FormControl('', { nonNullable: true }),
+      }),
+      bank: new FormGroup({
+        enabled: new FormControl(true, { nonNullable: true }),
+        bankName: new FormControl('', { nonNullable: true }),
+        holder: new FormControl('', { nonNullable: true }),
+        accountNumber: new FormControl('', { nonNullable: true }),
+        iban: new FormControl('', { nonNullable: true }),
+      }),
+      cash: new FormGroup({
+        enabled: new FormControl(false, { nonNullable: true }),
+        note: new FormControl('', { nonNullable: true }),
+      }),
+    }),
+    servicesCatalog: new FormArray<ServiceGroup>([]),
     signature: new FormGroup({
       enabled: new FormControl(false, { nonNullable: true }),
       showSignatoryName: new FormControl(false, { nonNullable: true }),
@@ -247,10 +379,51 @@ export class CompanySettingsComponent implements OnInit {
       defaultQuotationTerms: s.defaultQuotationTerms,
       defaultQuotationValidity: s.defaultQuotationValidity,
       footerNote: s.footerNote,
+      website: s.website,
+      wordmarkMain: s.wordmarkMain,
+      wordmarkAccent: s.wordmarkAccent,
+      wordmarkSub: s.wordmarkSub,
+      tagline: s.tagline,
+      servicesLine: s.servicesLine,
+      defaultTaxEnabled: s.defaultTaxEnabled,
+      defaultTaxRate: String(s.defaultTaxRate),
+      defaultDueDays: String(s.defaultDueDays),
+      payment: s.payment,
       signature: s.signature,
     });
     this.logo.set(s.logo);
     this.logoOnDark.set(s.logoOnDark);
+    this.setServices(s.servicesCatalog);
+  }
+
+  protected get services(): FormArray<ServiceGroup> {
+    return this.form.controls.servicesCatalog;
+  }
+
+  private setServices(list: CatalogService[]): void {
+    this.services.clear({ emitEvent: false });
+    for (const x of list) this.services.push(serviceGroup(x), { emitEvent: false });
+  }
+
+  protected addService(): void {
+    this.services.push(serviceGroup({ id: createId(), title: '', description: '', icon: 'sparkles', unitPrice: 0 }));
+    this.form.markAsDirty();
+  }
+
+  protected removeService(i: number): void {
+    this.services.removeAt(i);
+    this.form.markAsDirty();
+  }
+
+  protected async resetServices(): Promise<void> {
+    const ok = await this.ui.confirm({
+      title: 'استرجاع القائمة الافتراضية؟',
+      message: 'هتتمسح قائمة الخدمات الحالية وترجع القائمة الأصلية (بدون أسعار). الفواتير القديمة مش هتتأثر.',
+      confirmText: 'استرجاع',
+    });
+    if (!ok) return;
+    this.setServices(DEFAULT_SERVICES);
+    this.form.markAsDirty();
   }
 
   protected async save(): Promise<void> {
@@ -265,7 +438,16 @@ export class CompanySettingsComponent implements OnInit {
       const trimmed = Object.fromEntries(
         Object.entries(v).map(([k, val]) => [k, typeof val === 'string' ? val.trim() : val]),
       ) as typeof v;
-      await this.settingsService.save({ ...trimmed, logo: this.logo(), logoOnDark: this.logoOnDark() });
+      await this.settingsService.save({
+        ...trimmed,
+        defaultTaxRate: toNumber(v.defaultTaxRate),
+        defaultDueDays: Math.max(0, Math.round(toNumber(v.defaultDueDays))),
+        servicesCatalog: v.servicesCatalog
+          .filter((x) => x.title.trim())
+          .map((x) => ({ id: x.id, title: x.title.trim(), description: x.description.trim(), icon: x.icon, unitPrice: toNumber(x.unitPrice) })),
+        logo: this.logo(),
+        logoOnDark: this.logoOnDark(),
+      });
       this.form.markAsPristine();
       this.ui.success('تم حفظ إعدادات الشركة');
     } catch (err) {

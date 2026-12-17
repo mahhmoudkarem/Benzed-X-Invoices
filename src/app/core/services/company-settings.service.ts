@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { CompanySettings, CompanySnapshot } from '../models/document.models';
+import { CompanySettings, CompanySnapshot, PaymentSettings } from '../models/document.models';
+import { DEFAULT_SERVICES } from '../models/default-services';
 import { IndexedDbService } from './indexed-db.service';
 import { blobToDataUrl, normalizeImageToPng } from '../../shared/utilities/file.utils';
 
@@ -60,6 +61,13 @@ export class CompanySettingsService {
       logo: s.logo,
       logoOnDark: s.logoOnDark,
       footerNote: s.footerNote,
+      website: s.website,
+      wordmarkMain: s.wordmarkMain,
+      wordmarkAccent: s.wordmarkAccent,
+      wordmarkSub: s.wordmarkSub,
+      tagline: s.tagline,
+      servicesLine: s.servicesLine,
+      payment: structuredClone(s.payment),
       signature: { ...s.signature },
       capturedAt: new Date().toISOString(),
     };
@@ -101,8 +109,19 @@ export class CompanySettingsService {
       logo,
       logoOnDark,
       footerNote: 'Thank you for your business!',
+      website: '',
+      wordmarkMain: 'BENZED',
+      wordmarkAccent: 'X',
+      wordmarkSub: 'Marketing',
+      tagline: 'Digital Marketing Agency',
+      servicesLine: 'Strategy • Content • Media Buying • Growth',
+      payment: defaultPayment(),
+      servicesCatalog: DEFAULT_SERVICES.map((x) => ({ ...x })),
+      defaultTaxEnabled: true,
+      defaultTaxRate: 14,
+      defaultDueDays: 7,
       currency: 'EGP',
-      defaultNotes: '',
+      defaultNotes: 'All prices are in Egyptian Pounds (EGP).',
       defaultQuotationTerms: '',
       defaultQuotationValidity: '',
       signature: {
@@ -120,12 +139,36 @@ export class CompanySettingsService {
   /** Fills fields added in later versions so old records stay valid. */
   withDefaults(s: Partial<CompanySettings>): CompanySettings {
     const base = this.defaults(s.logo ?? '', s.logoOnDark ?? '');
+    const p = s.payment;
     return {
       ...base,
       ...s,
+      payment: {
+        instapay: { ...base.payment.instapay, ...(p?.instapay ?? {}) },
+        wallet: { ...base.payment.wallet, ...(p?.wallet ?? {}) },
+        bank: { ...base.payment.bank, ...(p?.bank ?? {}) },
+        cash: { ...base.payment.cash, ...(p?.cash ?? {}) },
+      },
+      servicesCatalog: Array.isArray(s.servicesCatalog) ? s.servicesCatalog : base.servicesCatalog,
       signature: { ...base.signature, ...(s.signature ?? {}) },
       id: 'company',
       currency: 'EGP',
     };
   }
+}
+
+/** Payment details supplied by the owner. */
+export function defaultPayment(): PaymentSettings {
+  return {
+    instapay: { enabled: true, phone: '01011287641', handle: 'mohamedemad1611' },
+    wallet: { enabled: false, label: 'Vodafone Cash', number: '' },
+    bank: {
+      enabled: true,
+      bankName: 'Mashreq Bank',
+      holder: 'Mohamed Sayed Mohamed Abdo Taha',
+      accountNumber: '059102033892',
+      iban: 'EG500046010200000059102033892',
+    },
+    cash: { enabled: false, note: 'At our office' },
+  };
 }

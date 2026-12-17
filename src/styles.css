@@ -3,7 +3,7 @@
 /* ---------- Benzed X brand tokens ---------- */
 @theme {
   --color-navy: #032c43;
-  --color-royal: #2b78ad;
+  --color-royal: #d4531a;
   --color-mist: #f5f8fa;
   --font-sans: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, system-ui, sans-serif;
 }
@@ -63,7 +63,7 @@
     @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold transition select-none disabled:cursor-not-allowed disabled:opacity-60;
   }
   .btn-primary {
-    @apply bg-royal text-white shadow-sm hover:bg-[#23648f] active:bg-navy;
+    @apply bg-royal text-white shadow-sm hover:bg-[#b8460f] active:bg-navy;
   }
   .btn-secondary {
     @apply border border-slate-200 bg-white text-navy hover:border-royal hover:text-royal;

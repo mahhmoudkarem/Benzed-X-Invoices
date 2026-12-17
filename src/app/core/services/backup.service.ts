@@ -177,7 +177,7 @@ export class BackupService {
     if (!Array.isArray(d['items'])) return 'البنود مفقودة';
     for (const item of d['items']) {
       if (!isObj(item)) return 'بند غير صالح';
-      if (!isStr(item['title']) || !isNum(item['amount'])) {
+      if (!isStr(item['title']) || !(isNum(item['amount']) || isNum(item['unitPrice']))) {
         return 'قيمة رقمية غير صالحة في البنود';
       }
     }

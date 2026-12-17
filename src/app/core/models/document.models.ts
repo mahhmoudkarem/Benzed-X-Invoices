@@ -31,6 +31,22 @@ export interface CompanySettings {
   logoOnDark: string;
   /** Line printed in the PDF footer band, e.g. "Thank you for your business!". */
   footerNote: string;
+  website: string;
+  /** Header wordmark: "BENZED" + accent "X" + second line "Marketing". */
+  wordmarkMain: string;
+  wordmarkAccent: string;
+  wordmarkSub: string;
+  /** Header tagline, e.g. "Digital Marketing Agency". */
+  tagline: string;
+  /** Header services line, e.g. "Strategy • Content • Media Buying • Growth". */
+  servicesLine: string;
+  payment: PaymentSettings;
+  /** Ready-made services offered in the item dropdown. */
+  servicesCatalog: CatalogService[];
+  defaultTaxEnabled: boolean;
+  defaultTaxRate: number;
+  /** Days between issue date and due date for new invoices. */
+  defaultDueDays: number;
   currency: Currency;
   defaultNotes: string;
   defaultQuotationTerms: string;
@@ -52,8 +68,33 @@ export interface CompanySnapshot {
   logo: string;
   logoOnDark: string;
   footerNote: string;
+  website: string;
+  wordmarkMain: string;
+  wordmarkAccent: string;
+  wordmarkSub: string;
+  tagline: string;
+  servicesLine: string;
+  payment: PaymentSettings;
   signature: SignatureSettings;
   capturedAt: string;
+}
+
+/** Payment methods printed at the bottom of invoices. */
+export interface PaymentSettings {
+  instapay: { enabled: boolean; phone: string; handle: string };
+  wallet: { enabled: boolean; label: string; number: string };
+  bank: { enabled: boolean; bankName: string; holder: string; accountNumber: string; iban: string };
+  cash: { enabled: boolean; note: string };
+}
+
+/** A ready-made service in the dropdown. */
+export interface CatalogService {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  /** Default unit price (0 = enter it each time). */
+  unitPrice: number;
 }
 
 export interface CustomerInfo {
@@ -61,6 +102,8 @@ export interface CustomerInfo {
   /** Contact person ("Attn: Mr. Ibrahim"). */
   attn: string;
   phone: string;
+  email: string;
+  address: string;
 }
 
 export interface ProjectInfo {
@@ -68,12 +111,17 @@ export interface ProjectInfo {
   address: string;
 }
 
-/** A service line: bold title, optional bullet points (one per line) and an amount. */
+/** A service line: title, short description, icon, quantity × unit price. */
 export interface LineItem {
   id: string;
   title: string;
-  /** Bullet points, one per line. */
+  /** Short description under the title (several lines allowed). */
   details: string;
+  /** Icon key from PDF_ICONS. */
+  icon: string;
+  quantity: number;
+  unitPrice: number;
+  /** quantity × unitPrice */
   amount: number;
 }
 
@@ -96,11 +144,17 @@ export interface AppDocument {
   number: string;
   /** Document date, ISO yyyy-mm-dd. */
   date: string;
+  /** Invoice: payment due date. Quotation: valid until. ISO yyyy-mm-dd or ''. */
+  dueDate: string;
   customer: CustomerInfo;
   project: ProjectInfo;
   items: LineItem[];
   subtotal: number;
   discount: number;
+  taxEnabled: boolean;
+  /** Percent, e.g. 14. Applied after the discount. */
+  taxRate: number;
+  taxAmount: number;
   grandTotal: number;
   extras: ExtraSection | null;
   notes: string;

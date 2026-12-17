@@ -6,7 +6,8 @@ import { DOCUMENT_TYPES } from '../models/document-types';
 import { prepareParagraphs, toVisual } from '../../shared/utilities/arabic-text';
 import { dayMonth, dayNameEn, formatDateEn, todayIso } from '../../shared/utilities/date.utils';
 import { formatMoney, formatQuantity } from '../../shared/utilities/number.utils';
-import { arrayBufferToBase64 } from '../../shared/utilities/file.utils';
+import { arrayBufferToBase64, loadImage } from '../../shared/utilities/file.utils';
+import { PDF_ICONS, guessServiceIcon } from '../../shared/utilities/pdf-icons';
 
 type RGB = [number, number, number];
 type Align = 'left' | 'right' | 'center' | 'auto';
@@ -101,7 +102,6 @@ export class PdfGeneratorService {
 
   async generate(document: AppDocument): Promise<Blob> {
     const pdf = await this.createPdf();
-
     const meta = DOCUMENT_TYPES[document.type];
     const company = document.companySnapshot;
     pdf.setProperties({
@@ -110,18 +110,17 @@ export class PdfGeneratorService {
       author: company.nameEn,
       creator: 'Benzed X Invoices',
     });
-
-    const ctx = new InvoiceLayout(pdf, document);
-    let y = ctx.firstHeader();
-    y = ctx.parties(y);
-    y = ctx.itemsTable(y + 24);
-    y = ctx.totals(y + 19);
-    if (document.extras) y = ctx.extras(y + 20);
-    if (document.notes) y = ctx.note('NOTES', document.notes, y + 24);
-    if (document.type === 'quotation' && document.terms) y = ctx.note('TERMS & CONDITIONS', document.terms, y + 20);
-    if (document.companySnapshot.signature?.enabled) ctx.signatures(y + 30, document.type === 'quotation');
-    ctx.footerBands();
-
+    const icons = await renderIcons(iconRequests(document));
+    const ctx = new ModernInvoiceLayout(pdf, document, icons);
+    let y = ctx.pageHeader();
+    y = ctx.titleBlock(y);
+    y = ctx.parties(y + 14);
+    y = ctx.itemsTable(y + 14);
+    y = ctx.notesAndTotals(y + 16);
+    if (document.extras) y = ctx.extras(y + 16);
+    if (document.type === 'quotation' && document.terms) y = ctx.terms(y + 14);
+    ctx.paymentMethods(y + 16);
+    ctx.footers();
     return pdf.output('blob');
   }
 }
@@ -377,7 +376,36 @@ export class PdfLayout {
 }
 
 
-/** "10,000" for whole amounts, "1,250.50" otherwise (matches the company's invoice style). */
+
+// ======================================================================
+// Benzed X "modern" invoice design (owner's mock-up, without signature/stamp)
+// ======================================================================
+
+const ORANGE: RGB = [242, 101, 34]; // #F26522
+const ORANGE_2: RGB = [247, 148, 30]; // #F7941E (gradient start)
+const BG: RGB = [247, 249, 252];
+const CARD_LINE: RGB = [230, 235, 242];
+const SHADOW: RGB = [232, 237, 244];
+const GREY: RGB = [96, 109, 125];
+const PILL: RGB = [236, 240, 246];
+const MX = 28; // page margin for this design
+const CW = PAGE_W - MX * 2; // content width
+const FOOT_Y = PAGE_H - 34; // footer text line
+const SAFE_BOTTOM = PAGE_H - 54; // content must end above this
+
+/** Icon tile colours for service rows: [icon colour, tile background]. */
+const TILE_COLORS: [string, RGB][] = [
+  ['#F26522', [255, 240, 230]],
+  ['#7C5CFC', [241, 237, 255]],
+  ['#1E88E5', [232, 242, 253]],
+  ['#16A34A', [230, 246, 237]],
+  ['#DB2777', [252, 235, 243]],
+  ['#0D9488', [228, 245, 243]],
+];
+
+const hex = (c: RGB) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+/** "5,000" for whole amounts, "1,250.50" otherwise. */
 function amountText(value: number): string {
   return Number.isInteger(Math.round(value * 100) / 100) ? Math.round(value).toLocaleString('en-US') : formatMoney(value);
 }
@@ -386,291 +414,627 @@ function currencyAmount(value: number, currency: 'USD' | 'EGP'): string {
   return currency === 'USD' ? `$${amountText(value)}` : `${amountText(value)} EGP`;
 }
 
+type IconKey = `${string}|${string}`;
+
+/** Every icon (name + colour) the document needs, so they can be rasterised before drawing. */
+function iconRequests(doc: AppDocument): [string, string][] {
+  const navy = hex(NAVY);
+  const orange = hex(ORANGE);
+  const req: [string, string][] = [
+    ['file', orange],
+    ['calendar', navy],
+    ['user', navy],
+    ['building', navy],
+    ['phone', GREY_HEX],
+    ['mail', GREY_HEX],
+    ['pin', GREY_HEX],
+    ['file', GREY_HEX],
+    ['wallet', orange],
+    ['smartphone', '#7C3AED'],
+    ['smartphone', '#E60000'],
+    ['bank', orange],
+    ['cash', '#16A34A'],
+    ['globe', navy],
+    ['mail', navy],
+    ['phone', navy],
+    ['pin', navy],
+  ];
+  const all = [...doc.items, ...(doc.extras?.items ?? [])];
+  all.forEach((it, i) => req.push([it.icon || guessServiceIcon(it.title), TILE_COLORS[i % TILE_COLORS.length][0]]));
+  return req;
+}
+const GREY_HEX = '#606D7D';
+
+const iconCache = new Map<string, string>();
+
+/** Rasterises Lucide line icons to PNG data URLs (works offline, uses the browser's SVG renderer). */
+async function renderIcons(requests: [string, string][]): Promise<Map<IconKey, string>> {
+  const out = new Map<IconKey, string>();
+  await Promise.all(
+    requests.map(async ([name, color]) => {
+      const key = `${name}|${color}` as IconKey;
+      if (out.has(key)) return;
+      const cached = iconCache.get(key);
+      if (cached) {
+        out.set(key, cached);
+        return;
+      }
+      const markup = PDF_ICONS[name] ?? PDF_ICONS['sparkles'];
+      const px = 96;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${markup}</svg>`;
+      try {
+        const img = await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
+        const canvas = document.createElement('canvas');
+        canvas.width = px;
+        canvas.height = px;
+        canvas.getContext('2d')!.drawImage(img, 0, 0, px, px);
+        const url = canvas.toDataURL('image/png');
+        iconCache.set(key, url);
+        out.set(key, url);
+      } catch {
+        /* icon is decorative: skip it */
+      }
+    }),
+  );
+  return out;
+}
+
 /**
- * Benzed X invoice / quotation, laid out like the company's own invoice:
- * navy header band with the white logo, FROM / BILL TO, service table with
- * bold titles and bullet points, TOTAL band, an optional separately-billed
- * section (e.g. hosting in USD) and a navy footer band on every page.
+ * The Benzed X invoice/quotation design: wordmark header, big title with pill,
+ * number/date card, Billed To / From cards, service table with icon tiles,
+ * notes + totals with an orange "Total Amount" band, payment methods and a contact footer.
  */
-export class InvoiceLayout extends PdfLayout {
+export class ModernInvoiceLayout extends PdfLayout {
   private readonly meta;
-  private readonly tableLeft = M;
-  private readonly tableRight = PAGE_W - M;
-  private readonly descX = M + 38;
-  private readonly amountRight = PAGE_W - M - 7;
+  private page = 1;
 
   constructor(
     pdf: jsPDF,
     private readonly doc: AppDocument,
+    private readonly icons: Map<IconKey, string>,
   ) {
     const meta = DOCUMENT_TYPES[doc.type];
     super(pdf, doc.companySnapshot, { titleEn: meta.titleEn, reference: doc.number, metaRows: [] });
     this.meta = meta;
+    this.background();
   }
 
-  // ---------- helpers ----------
+  // ---------- primitives ----------
 
-  /** Letter-spaced single line; jsPDF's own right alignment ignores charSpace, so we measure it ourselves. */
-  private spaced(text: string, x: number, y: number, o: TextOpts & { spacing: number; align?: 'left' | 'right' }): void {
-    this.setText(o);
-    const width = this.pdf.getTextWidth(text) + o.spacing * Math.max(0, text.length - 1);
-    const left = o.align === 'right' ? x - width : x;
-    this.pdf.text(text, left, y, { baseline: 'top', charSpace: o.spacing });
-  }
-
-  private gradientStrip(y: number, h: number): void {
-    const steps = 60;
-    for (let i = 0; i < steps; i++) {
-      const t = i / (steps - 1);
-      const c = BLUE.map((b, k) => Math.round(b + (NAVY[k] - b) * t)) as RGB;
-      this.pdf.setFillColor(...c);
-      this.pdf.rect((PAGE_W / steps) * i, y, PAGE_W / steps + 0.5, h, 'F');
+  private icon(name: string, color: string, x: number, y: number, size: number): void {
+    const url = this.icons.get(`${name}|${color}` as IconKey);
+    if (!url) return;
+    try {
+      this.pdf.addImage(url, 'PNG', x, y, size, size, `icon-${name}-${color}`, 'FAST');
+    } catch {
+      /* decorative */
     }
   }
 
-  private headerLogo(x: number, y: number, maxW: number, maxH: number): number {
-    const src = this.company.logoOnDark || this.company.logo;
+  private background(): void {
+    this.pdf.setFillColor(...BG);
+    this.pdf.rect(0, 0, PAGE_W, PAGE_H, 'F');
+  }
+
+  /** White rounded card with a soft shadow. */
+  private card(x: number, y: number, w: number, h: number, r = 9): void {
+    this.pdf.setFillColor(...SHADOW);
+    this.pdf.roundedRect(x, y + 2, w, h, r, r, 'F');
+    this.pdf.setFillColor(255, 255, 255);
+    this.pdf.setDrawColor(...CARD_LINE);
+    this.pdf.setLineWidth(0.6);
+    this.pdf.roundedRect(x, y, w, h, r, r, 'FD');
+  }
+
+  private width(text: string, size: number, bold = false): number {
+    this.setText({ size, bold });
+    return this.pdf.getTextWidth(toVisual(text));
+  }
+
+  /** Horizontal gradient inside a rounded rectangle. */
+  private gradientBox(x: number, y: number, w: number, h: number, r: number, from: RGB, to: RGB): void {
+    this.pdf.saveGraphicsState();
+    this.pdf.roundedRect(x, y, w, h, r, r, null);
+    this.pdf.clip();
+    this.pdf.discardPath();
+    const steps = 48;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      this.pdf.setFillColor(...(from.map((f, k) => Math.round(f + (to[k] - f) * t)) as RGB));
+      this.pdf.rect(x + (w / steps) * i, y, w / steps + 0.6, h, 'F');
+    }
+    this.pdf.restoreGraphicsState();
+  }
+
+  private logo(x: number, y: number, maxW: number, maxH: number): number {
+    const src = this.company.logo;
     if (!src) return 0;
     try {
-      const props = this.pdf.getImageProperties(src);
-      const scale = Math.min(maxW / props.width, maxH / props.height);
-      const w = props.width * scale;
-      const h = props.height * scale;
-      if (!this.company.logoOnDark) {
-        // Only a light-background logo: give it a white tile so it stays visible on navy.
-        this.pdf.setFillColor(255, 255, 255);
-        this.pdf.roundedRect(x - 5, y - 5, w + 10, h + 10, 4, 4, 'F');
-      }
-      this.pdf.addImage(src, 'PNG', x, y, w, h, undefined, 'FAST');
-      return w;
+      const p = this.pdf.getImageProperties(src);
+      const s = Math.min(maxW / p.width, maxH / p.height);
+      this.pdf.addImage(src, 'PNG', x, y, p.width * s, p.height * s, 'company-logo', 'FAST');
+      return p.width * s;
     } catch {
       return 0;
     }
   }
 
+  private wordmark(x: number, y: number, scale = 1): void {
+    const c = this.company;
+    const main = c.wordmarkMain || c.nameEn;
+    this.label(main, x, y, { size: 23 * scale, bold: true, color: NAVY });
+    if (c.wordmarkAccent) {
+      const w = this.width(main, 23 * scale, true);
+      this.label(c.wordmarkAccent, x + w + 5 * scale, y, { size: 23 * scale, bold: true, color: ORANGE });
+    }
+    if (c.wordmarkSub) this.label(c.wordmarkSub, x + 1, y + 27 * scale, { size: 17 * scale, color: NAVY });
+  }
+
   // ---------- page furniture ----------
 
-  firstHeader(): number {
-    const bandH = 122;
-    this.pdf.setFillColor(...NAVY);
-    this.pdf.rect(0, 0, PAGE_W, bandH, 'F');
-    this.gradientStrip(bandH, 3.5);
-
-    const logoW = this.headerLogo(M + 11, 47, 60, 34);
-    const nameX = logoW ? Math.max(101, M + 11 + logoW + 14) : M + 11;
-    this.label(this.company.nameEn || ' ', nameX, 49, { size: 17, bold: true, color: [255, 255, 255] });
-    // The narrow tatweel of the embedded font is repeated to give the stretched look of the original.
-    if (this.company.nameAr) this.label(this.company.nameAr.replace(/\u0640/g, '\u0640\u0640\u0640'), nameX, 72, { size: 8, color: HEADER_SUB });
-
-    const right = PAGE_W - M - 3;
-    const title = this.meta.titleEn;
-    this.spaced(title, right, 37, { size: title.length > 8 ? 22 : 26, color: [255, 255, 255], spacing: 3.6, align: 'right' });
-    const lines = [`No. ${this.doc.number}`, `Date: ${formatDateEn(this.doc.date)}`];
-    if (this.doc.type === 'quotation' && this.doc.validity) lines.push(`Valid: ${this.doc.validity}`);
-    let y = 69.5;
-    for (const line of lines) {
-      this.label(line, right, y, { size: 9.2, color: HEADER_SUB, align: 'right' });
-      y += 12.7;
+  pageHeader(): number {
+    const top = 22;
+    const lw = this.logo(MX, top, 62, 50);
+    const divX = MX + (lw ? lw + 12 : 0);
+    if (lw) {
+      this.pdf.setDrawColor(...CARD_LINE);
+      this.pdf.setLineWidth(1);
+      this.pdf.line(divX, top + 3, divX, top + 47);
     }
-    return bandH + 31;
+    this.wordmark(divX + (lw ? 12 : 0), top - 1);
+    const rx = 300;
+    if (this.company.tagline) this.label(this.company.tagline, rx, top + 8, { size: 11.5, bold: true, color: NAVY });
+    if (this.company.servicesLine) this.label(this.company.servicesLine, rx, top + 27, { size: 9.5, color: GREY });
+    return top + 68;
   }
 
+  /** Small header on continuation pages. */
   protected override compactHeader(): void {
-    this.pdf.setFillColor(...NAVY);
-    this.pdf.rect(0, 0, PAGE_W, 46, 'F');
-    this.gradientStrip(46, 2.5);
-    const w = this.headerLogo(M + 11, 12, 34, 22);
-    this.label(this.company.nameEn, M + 11 + (w ? w + 9 : 0), 16, { size: 10, bold: true, color: [255, 255, 255] });
-    this.label(`${this.meta.titleEn}  ·  No. ${this.doc.number}`, PAGE_W - M - 3, 17, { size: 9, color: HEADER_SUB, align: 'right' });
+    this.background();
+    const lw = this.logo(MX, 20, 30, 24);
+    this.label(`${this.company.wordmarkMain || this.company.nameEn} ${this.company.wordmarkAccent}`.trim(), MX + (lw ? lw + 9 : 0), 23, {
+      size: 12,
+      bold: true,
+      color: NAVY,
+    });
+    this.label(`${this.meta.titleEn === 'INVOICE' ? 'Invoice' : 'Quotation'} No. ${this.doc.number}`, PAGE_W - MX, 25, {
+      size: 9.5,
+      bold: true,
+      color: NAVY,
+      align: 'right',
+    });
+    this.pdf.setDrawColor(...CARD_LINE);
+    this.pdf.setLineWidth(0.8);
+    this.pdf.line(MX, 52, PAGE_W - MX, 52);
   }
 
-  /** Navy footer band with the thank-you line, contact details and page numbers. */
-  footerBands(): void {
+  protected override newPage(): number {
+    this.pdf.addPage();
+    this.page++;
+    this.compactHeader();
+    return 70;
+  }
+
+  private fits(y: number, h: number): number {
+    return y + h > SAFE_BOTTOM ? this.newPage() : y;
+  }
+
+  /** Contact footer on every page (website · email · phone · address), plus page numbers. */
+  override footers(): void {
+    const c = this.company;
+    const parts: [string, string][] = [];
+    if (c.website) parts.push(['globe', c.website]);
+    if (c.email) parts.push(['mail', c.email]);
+    if (c.phone) parts.push(['phone', c.phone]);
+    if (c.address) parts.push(['pin', c.address]);
     const total = this.pdf.getNumberOfPages();
-    const contact = [this.company.email, this.company.phone].filter(Boolean).join('  |  ');
+    const navy = hex(NAVY);
     for (let p = 1; p <= total; p++) {
       this.pdf.setPage(p);
-      const top = PAGE_H - FOOTER_H;
-      this.pdf.setFillColor(...NAVY);
-      this.pdf.rect(0, top, PAGE_W, FOOTER_H, 'F');
-      const ty = top + FOOTER_H / 2 - 5;
-      if (this.company.footerNote) this.label(this.company.footerNote, M, ty, { size: 8.8, color: [255, 255, 255] });
-      if (contact) this.label(contact, PAGE_W - M, ty, { size: 8.8, color: [255, 255, 255], align: 'right' });
-      if (total > 1) this.label(`Page ${p} of ${total}`, PAGE_W / 2, ty + 1, { size: 7.5, color: HEADER_SUB, align: 'center' });
+      this.pdf.setDrawColor(...CARD_LINE);
+      this.pdf.setLineWidth(0.8);
+      this.pdf.line(MX, FOOT_Y - 14, PAGE_W - MX, FOOT_Y - 14);
+      if (parts.length) {
+        const gap = 26;
+        const widths = parts.map(([, t]) => 15 + this.width(t, 9));
+        let x = (PAGE_W - (widths.reduce((s, w) => s + w, 0) + gap * (parts.length - 1))) / 2;
+        parts.forEach(([icon, t], i) => {
+          this.icon(icon, navy, x, FOOT_Y - 1.5, 11);
+          this.label(t, x + 15, FOOT_Y - 1, { size: 9, color: INK });
+          x += widths[i] + gap;
+          if (i < parts.length - 1) {
+            this.pdf.setDrawColor(...CARD_LINE);
+            this.pdf.line(x - gap / 2, FOOT_Y - 3, x - gap / 2, FOOT_Y + 11);
+          }
+        });
+      }
+      if (total > 1) this.label(`Page ${p} of ${total}`, PAGE_W - MX, FOOT_Y + 16, { size: 7.5, color: GREY, align: 'right' });
     }
   }
 
   // ---------- blocks ----------
 
-  parties(y: number): number {
-    const half = (PAGE_W - M * 2) / 2 - 10;
-    const left = M;
-    const rightEdge = PAGE_W - M;
-    this.spaced('FROM', left, y, { size: 8, bold: true, color: BLUE, spacing: 2.3 });
-    this.spaced('BILL TO', rightEdge, y, { size: 8, bold: true, color: BLUE, spacing: 2.3, align: 'right' });
+  titleBlock(y: number): number {
+    const isInvoice = this.doc.type === 'invoice';
+    // Orange accent bar + big title + pill
+    this.pdf.setFillColor(...ORANGE);
+    this.pdf.roundedRect(MX, y + 6, 3.5, 50, 1.7, 1.7, 'F');
+    const title = isInvoice ? 'Invoice' : 'Quotation';
+    this.label(title, MX + 16, y - 4, { size: isInvoice ? 44 : 36, bold: true, color: NAVY });
+    const pill = isInvoice ? 'Service Invoice' : 'Price Quotation';
+    const spacing = 1.6;
+    this.setText({ size: 9.6 });
+    const pw = this.pdf.getTextWidth(pill) + spacing * (pill.length - 1) + 26;
+    this.pdf.setFillColor(...PILL);
+    this.pdf.roundedRect(MX + 16, y + 57, pw, 19, 9.5, 9.5, 'F');
+    this.setText({ size: 9.6, color: [74, 88, 102] });
+    this.pdf.text(pill, MX + 29, y + 61, { baseline: 'top', charSpace: spacing });
 
-    const c = this.company;
-    const from: string[] = [];
-    if (c.phone) from.push(`Phone: ${c.phone}`);
-    if (c.email) from.push(`Email: ${c.email}`);
-    if (c.taxNumber) from.push(`Tax Reg. No.: ${c.taxNumber}`);
-    if (c.commercialRegNumber) from.push(`C.R. No.: ${c.commercialRegNumber}`);
-    if (c.address) from.push(c.address);
-    if (c.additionalInfo) from.push(c.additionalInfo);
-
-    const cu = this.doc.customer;
-    const to: string[] = [];
-    if (cu.attn) to.push(`Attn: ${cu.attn}`);
-    if (cu.phone) to.push(`Phone: ${cu.phone}`);
-    if (this.doc.project.name) to.push(`Project: ${this.doc.project.name}`);
-
-    const nameO: TextOpts = { size: 11.3, bold: true, color: INK, lineHeight: 1.5 };
-    const lineO: TextOpts = { size: 9.6, color: INK, lineHeight: 1.56 };
-    let ly = this.text(c.nameEn, left, y + 16.5, half, { ...nameO, align: 'left' });
-    for (const line of from) ly = this.text(line, left, ly, half, { ...lineO, align: 'left' });
-
-    let ry = this.text(cu.name, rightEdge - half, y + 16.5, half, { ...nameO, align: 'right' });
-    for (const line of to) ry = this.text(line, rightEdge - half, ry, half, { ...lineO, align: 'right' });
-    return Math.max(ly, ry);
-  }
-
-  private tableHead(y: number, amountLabel: string, numbered = true): number {
-    this.pdf.setFillColor(...NAVY);
-    this.pdf.rect(this.tableLeft, y, this.tableRight - this.tableLeft, 23.5, 'F');
-    const o = { size: 8, bold: true, color: [255, 255, 255] as RGB, spacing: 1.15 };
-    if (numbered) this.spaced('#', M + 8, y + 7.3, o);
-    this.spaced('DESCRIPTION', numbered ? this.descX : M + 8, y + 7.3, o);
-    this.spaced(amountLabel, this.amountRight, y + 7.3, { ...o, align: 'right' });
-    return y + 23.5;
-  }
-
-  /** Measures and draws service rows; continues on a new page (with the header row repeated) when needed. */
-  private rows(
-    y: number,
-    items: { title: string; details: string; amount: string; num?: string }[],
-    amountLabel: string,
-  ): number {
-    // Numbered tables (main items) indent the description; the separate section starts at the edge like the original.
-    const numbered = items.some((i) => i.num);
-    const descX = numbered ? this.descX : M + 8;
-    const descW = this.amountRight - 80 - descX;
-    const titleO: TextOpts = { size: 10.2, bold: true, color: INK, lineHeight: 1.3 };
-    const bulletO: TextOpts = { size: 8.7, color: MUTED, lineHeight: 1.52 };
-    y = this.tableHead(y, amountLabel, numbered);
-    items.forEach((item, index) => {
-      const titleLines = this.lines(item.title || '—', descW, titleO);
-      const bullets = item.details
-        .split('\n')
-        .filter((l) => l.trim())
-        .map((b) => this.lines(b, descW - 12, bulletO));
-      const bulletCount = bullets.reduce((s, l) => s + l.length, 0);
-      // Measured from the original invoice: 39pt for a one-bullet row, +13.2pt per extra bullet line.
-      const h = 6 + titleLines.length * this.lineH(titleO) + (bulletCount ? 1.5 + bulletCount * this.lineH(bulletO) : 0) + 5.4;
-
-      if (y + h > PAGE_H - FOOTER_H - 14) {
-        this.pdf.addPage();
-        this.compactHeader();
-        y = this.tableHead(CONT_TOP - 8, amountLabel, numbered);
-      }
-      if (index % 2 === 0) {
-        this.pdf.setFillColor(...LIGHT);
-        this.pdf.rect(this.tableLeft, y, this.tableRight - this.tableLeft, h, 'F');
-      }
-      this.pdf.setDrawColor(...LINE);
-      this.pdf.setLineWidth(0.6);
-      this.pdf.line(this.tableLeft, y + h, this.tableRight, y + h);
-
-      const top = y + 6;
-      if (item.num) this.label(item.num, M + 8, top + 0.6, { size: 9.6, color: INK });
-      this.label(item.amount, this.amountRight, top + 0.6, { size: 9.8, bold: !item.num, color: INK, align: 'right' });
-
-      let ty = top;
-      const lh = this.lineH(titleO);
-      this.setText(titleO);
-      for (const l of titleLines) {
-        const rtl = l.direction === 'rtl';
-        this.pdf.text(l.text, rtl ? descX + descW : descX, ty, { baseline: 'top', align: rtl ? 'right' : 'left' });
-        ty += lh;
-      }
-      if (bulletCount) ty += 1.5;
-      const blh = this.lineH(bulletO);
-      for (const group of bullets) {
-        group.forEach((l, i) => {
-          this.setText(bulletO);
-          const rtl = l.direction === 'rtl';
-          const dotY = ty + bulletO.size * 0.62;
-          this.pdf.setFillColor(...MUTED);
-          if (rtl) {
-            this.pdf.text(l.text, descX + descW - 12.5, ty, { baseline: 'top', align: 'right' });
-            if (i === 0) this.pdf.circle(descX + descW - 5, dotY, 1.25, 'F');
-          } else {
-            if (i === 0) this.pdf.circle(descX + 5, dotY, 1.25, 'F');
-            this.pdf.text(l.text, descX + 12.5, ty, { baseline: 'top' });
-          }
-          ty += blh;
-        });
-      }
-      y += h;
+    // Number / dates card
+    const cw = 252;
+    const cx = PAGE_W - MX - cw;
+    const ch = 88;
+    this.card(cx, y - 4, cw, ch, 11);
+    const orange = hex(ORANGE);
+    const navy = hex(NAVY);
+    this.icon('file', orange, cx + 16, y + 9, 22);
+    this.label(isInvoice ? 'Invoice No.' : 'Quotation No.', cx + 50, y + 6, { size: 8.5, color: GREY });
+    this.label(this.doc.number, cx + 50, y + 19, { size: 13, bold: true, color: INK });
+    this.pdf.setDrawColor(...CARD_LINE);
+    this.pdf.setLineWidth(0.7);
+    this.pdf.line(cx + 16, y + 40, cx + cw - 16, y + 40);
+    const half = (cw - 32) / 2;
+    const dates: [string, string][] = [
+      ['Issue Date', formatDateEn(this.doc.date)],
+      [isInvoice ? 'Due Date' : 'Valid Until', this.doc.dueDate ? formatDateEn(this.doc.dueDate) : '—'],
+    ];
+    dates.forEach(([k, v], i) => {
+      const x = cx + 16 + i * (half + 8);
+      this.icon('calendar', navy, x, y + 50, 19);
+      this.label(k, x + 27, y + 47, { size: 8, color: GREY });
+      this.label(v, x + 27, y + 59, { size: 10, bold: true, color: INK });
     });
+    this.pdf.line(cx + 16 + half + 2, y + 48, cx + 16 + half + 2, y + 74);
+    return y + ch;
+  }
+
+  parties(y: number): number {
+    const gap = 14;
+    const w = (CW - gap) / 2;
+    const c = this.company;
+    const cu = this.doc.customer;
+    const grey = GREY_HEX;
+    const billed: [string, string][] = [];
+    if (cu.attn) billed.push(['user', `Attn: ${cu.attn}`]);
+    if (cu.phone) billed.push(['phone', cu.phone]);
+    if (cu.email) billed.push(['mail', cu.email]);
+    if (cu.address) billed.push(['pin', cu.address]);
+    if (this.doc.project.name) billed.push(['file', `Project: ${this.doc.project.name}`]);
+    const from: [string, string][] = [];
+    if (c.taxNumber) from.push(['file', `Tax Reg. No.: ${c.taxNumber}`]);
+    if (c.commercialRegNumber) from.push(['file', `C.R. No.: ${c.commercialRegNumber}`]);
+    if (c.phone) from.push(['phone', c.phone]);
+    if (c.email) from.push(['mail', c.email]);
+    if (c.address) from.push(['pin', c.address]);
+
+    const inner = w - 64;
+    const nameO: TextOpts = { size: 15, bold: true, color: NAVY, lineHeight: 1.25 };
+    const lineO: TextOpts = { size: 9.8, color: INK, lineHeight: 1.42 };
+    const blockH = (name: string, rows: [string, string][]) =>
+      30 + this.measure(name, inner, nameO) + 4 + rows.reduce((s, [, t]) => s + this.measure(t, inner - 4, lineO), 0) + 10;
+    const h = Math.max(blockH(cu.name, billed), blockH(c.nameEn, from), 92);
+    y = this.fits(y, h);
+
+    const draw = (x: number, title: string, icon: string, accent: RGB, name: string, rows: [string, string][]) => {
+      this.card(x, y, w, h, 11);
+      this.pdf.setFillColor(...accent);
+      this.pdf.roundedRect(x + 14, y + 36, 3, h - 50, 1.5, 1.5, 'F');
+      this.icon(icon, hex(NAVY), x + 14, y + 11, 21);
+      this.label(title, x + 48, y + 10, { size: 10.5, bold: true, color: INK });
+      let ty = this.text(name, x + 48, y + 24, inner, { ...nameO, align: 'left' }) + 4;
+      for (const [ic, t] of rows) {
+        this.icon(ic, grey, x + 30, ty + 1.2, 11);
+        ty = this.text(t, x + 48, ty, inner - 4, { ...lineO, align: 'left' });
+      }
+    };
+    draw(MX, 'Billed To', 'user', ORANGE, cu.name, billed);
+    draw(MX + w + gap, 'From', 'building', NAVY, c.nameEn, from);
+    return y + h;
+  }
+
+  // ---------- service table ----------
+
+  private readonly cols = (() => {
+    const num = 34;
+    const qty = 48;
+    const unit = 92;
+    const total = 92;
+    const service = CW - num - qty - unit - total;
+    const x0 = MX;
+    return {
+      num: [x0, num],
+      service: [x0 + num, service],
+      qty: [x0 + num + service, qty],
+      unit: [x0 + num + service + qty, unit],
+      total: [x0 + num + service + qty + unit, total],
+    } as const;
+  })();
+
+  private tableHeader(y: number, amountCurrency: string): number {
+    const h = 28;
+    this.pdf.setFillColor(...NAVY);
+    this.pdf.roundedRect(MX, y, CW, h, 9, 9, 'F');
+    this.pdf.rect(MX, y + h - 9, CW, 9, 'F');
+    const o = { size: 9.8, bold: true, color: [255, 255, 255] as RGB };
+    const c = this.cols;
+    const ty = y + 8.5;
+    this.label('#', c.num[0] + c.num[1] / 2, ty, { ...o, align: 'center' });
+    this.label('Service / Description', c.service[0] + c.service[1] / 2, ty, { ...o, align: 'center' });
+    this.label('Qty', c.qty[0] + c.qty[1] / 2, ty, { ...o, align: 'center' });
+    this.label(`Unit Price (${amountCurrency})`, c.unit[0] + c.unit[1] / 2, ty, { ...o, align: 'center' });
+    this.label(`Total (${amountCurrency})`, c.total[0] + c.total[1] / 2, ty, { ...o, align: 'center' });
+    return y + h;
+  }
+
+  /** Draws rows inside a white table card; continues on new pages with the header repeated. */
+  private table(y: number, items: AppDocument['items'], currency: 'EGP' | 'USD', colorOffset = 0): number {
+    const c = this.cols;
+    const titleO: TextOpts = { size: 10.8, bold: true, color: INK, lineHeight: 1.22 };
+    const descO: TextOpts = { size: 8.6, color: GREY, lineHeight: 1.35 };
+    const textX = c.service[0] + 44;
+    const textW = c.service[1] - 52;
+    const money = (v: number) => (currency === 'USD' ? `$${amountText(v)}` : amountText(v));
+
+    const rows = items.map((it) => {
+      const title = this.lines(it.title || '—', textW, titleO);
+      const desc = it.details ? this.lines(it.details, textW, descO) : [];
+      const h = Math.max(39, 12 + title.length * this.lineH(titleO) + desc.length * this.lineH(descO) + 8);
+      return { it, title, desc, h };
+    });
+
+    let pageStartY = y;
+    let bodyTop = 0;
+    const closeCard = (bottom: number) => {
+      // Card outline + vertical separators for the rows drawn on this page.
+      this.pdf.setDrawColor(...CARD_LINE);
+      this.pdf.setLineWidth(0.7);
+      for (const key of ['service', 'qty', 'unit', 'total'] as const) {
+        this.pdf.line(c[key][0], bodyTop, c[key][0], bottom);
+      }
+      this.pdf.roundedRect(MX, pageStartY, CW, bottom - pageStartY, 9, 9, 'S');
+    };
+    const startCard = (top: number, firstH: number) => {
+      pageStartY = top;
+      const remaining = rows.reduce((s, r) => s + r.h, 0);
+      const h = Math.min(remaining + 28, SAFE_BOTTOM - top);
+      this.pdf.setFillColor(...SHADOW);
+      this.pdf.roundedRect(MX, top + 2, CW, Math.max(h, firstH + 28), 9, 9, 'F');
+      this.pdf.setFillColor(255, 255, 255);
+      this.pdf.roundedRect(MX, top, CW, Math.max(h, firstH + 28), 9, 9, 'F');
+      bodyTop = this.tableHeader(top, currency);
+      this.watermark(bodyTop, Math.max(h, firstH + 28) - 28);
+      return bodyTop;
+    };
+
+    y = this.fits(y, 28 + (rows[0]?.h ?? 44));
+    y = startCard(y, rows[0]?.h ?? 44);
+    rows.forEach((r, i) => {
+      if (y + r.h > SAFE_BOTTOM) {
+        closeCard(y);
+        y = this.newPage();
+        y = startCard(y, r.h);
+      }
+      const mid = y + r.h / 2;
+      // row separator
+      if (y > bodyTop) {
+        this.pdf.setDrawColor(...CARD_LINE);
+        this.pdf.setLineWidth(0.6);
+        this.pdf.line(MX, y, MX + CW, y);
+      }
+      this.label(String(i + 1).padStart(2, '0'), c.num[0] + c.num[1] / 2, mid - 6, { size: 10.5, bold: true, color: INK, align: 'center' });
+      const [color, tile] = TILE_COLORS[(i + colorOffset) % TILE_COLORS.length];
+      this.pdf.setFillColor(...tile);
+      this.pdf.roundedRect(c.service[0] + 9, mid - 13, 26, 26, 6, 6, 'F');
+      this.icon(r.it.icon || guessServiceIcon(r.it.title), color, c.service[0] + 14.5, mid - 7.5, 15);
+
+      const contentH = r.title.length * this.lineH(titleO) + r.desc.length * this.lineH(descO);
+      let ty = mid - contentH / 2 - 1;
+      for (const [lines, o] of [
+        [r.title, titleO],
+        [r.desc, descO],
+      ] as const) {
+        this.setText(o);
+        for (const l of lines) {
+          const rtl = l.direction === 'rtl';
+          this.pdf.text(l.text, rtl ? textX + textW : textX, ty, { baseline: 'top', align: rtl ? 'right' : 'left' });
+          ty += this.lineH(o);
+        }
+      }
+      const numO = { size: 10.8, bold: true, color: INK };
+      this.label(formatQuantity(r.it.quantity), c.qty[0] + c.qty[1] / 2, mid - 6.5, { ...numO, align: 'center' });
+      this.label(money(r.it.unitPrice), c.unit[0] + c.unit[1] - 12, mid - 6.5, { ...numO, align: 'right' });
+      this.label(money(r.it.amount), c.total[0] + c.total[1] - 12, mid - 6.5, { ...numO, align: 'right' });
+      y += r.h;
+    });
+    closeCard(y);
     return y;
+  }
+
+  /** Very faint logo behind the table rows, like the mock-up's watermark. */
+  private watermark(top: number, h: number): void {
+    if (!this.company.logo || h < 60) return;
+    try {
+      const p = this.pdf.getImageProperties(this.company.logo);
+      const size = Math.min(h - 10, 150);
+      const w = (p.width / p.height) * size;
+      const GState = (this.pdf as unknown as { GState: new (o: { opacity: number }) => unknown }).GState;
+      this.pdf.saveGraphicsState();
+      (this.pdf as unknown as { setGState: (g: unknown) => void }).setGState(new GState({ opacity: 0.05 }));
+      this.pdf.addImage(this.company.logo, 'PNG', PAGE_W / 2 + 40 - w / 2, top + (h - size) / 2, w, size, 'company-logo', 'FAST');
+      this.pdf.restoreGraphicsState();
+    } catch {
+      /* decorative */
+    }
   }
 
   itemsTable(y: number): number {
-    const items = this.doc.items.map((it, i) => ({
-      num: String(i + 1).padStart(2, '0'),
-      title: it.title,
-      details: it.details,
-      amount: amountText(it.amount),
-    }));
-    return this.rows(y, items, 'AMOUNT (EGP)');
+    return this.table(y, this.doc.items, 'EGP');
   }
 
-  totals(y: number): number {
-    const rows: [string, string][] = [['Subtotal', `${amountText(this.doc.subtotal)} EGP`]];
-    if (this.doc.discount) rows.push(['Discount', `− ${amountText(this.doc.discount)} EGP`]);
-    y = this.ensure(y, rows.length * 18 + 30);
-    const bw = 232;
-    const x = PAGE_W - M - bw;
-    const right = PAGE_W - M - 7;
-    for (const [k, v] of rows) {
-      this.label(k, x + 7, y, { size: 9.6, color: INK });
-      this.label(v, right, y, { size: 9.6, color: INK, align: 'right' });
-      y += 16.5;
+  // ---------- notes + totals ----------
+
+  notesAndTotals(y: number): number {
+    const d = this.doc;
+    const rows: [string, string, RGB][] = [['Subtotal', `${amountText(d.subtotal)} EGP`, INK]];
+    if (d.discount) rows.push(['Discount', `-${amountText(d.discount)} EGP`, ORANGE]);
+    if (d.taxEnabled && d.taxAmount) rows.push([`Tax (${formatQuantity(d.taxRate)}%)`, `${amountText(d.taxAmount)} EGP`, INK]);
+    const tw = 252;
+    const tx = PAGE_W - MX - tw;
+    const rowH = 21;
+    const cardH = 12 + rows.length * rowH + 42;
+
+    const noteLines = d.notes
+      ? d.notes
+          .split('\n')
+          .map((l) => l.replace(/^\s*[-•*·]\s*/, '').trim())
+          .filter(Boolean)
+      : [];
+    const nw = CW - tw - 30;
+    const noteO: TextOpts = { size: 9.8, color: INK, lineHeight: 1.45 };
+    const prepared = noteLines.map((l) => this.lines(l, nw - 16, noteO));
+    const notesH = noteLines.length ? 30 + prepared.reduce((s, p) => s + p.length * this.lineH(noteO) + 3, 0) : 0;
+    y = this.fits(y, Math.max(cardH, notesH));
+
+    // Notes (left)
+    if (noteLines.length) {
+      this.icon('file', hex(ORANGE), MX, y + 2, 20);
+      this.label('Notes', MX + 28, y + 2, { size: 14, bold: true, color: NAVY });
+      let ny = y + 28;
+      for (const lines of prepared) {
+        this.pdf.setFillColor(...ORANGE);
+        this.pdf.circle(MX + 4, ny + 6, 1.9, 'F');
+        lines.forEach((l) => {
+          this.setText(noteO);
+          const rtl = l.direction === 'rtl';
+          this.pdf.text(l.text, rtl ? MX + nw : MX + 16, ny, { baseline: 'top', align: rtl ? 'right' : 'left' });
+          ny += this.lineH(noteO);
+        });
+        ny += 3;
+      }
     }
-    this.pdf.setFillColor(...NAVY);
-    this.pdf.rect(x, y - 1, bw, 25, 'F');
-    this.label('TOTAL', x + 7, y + 4.3, { size: 12.2, bold: true, color: [255, 255, 255] });
-    this.label(`${amountText(this.doc.grandTotal)} EGP`, right, y + 3.8, { size: 13, bold: true, color: [255, 255, 255], align: 'right' });
-    return y + 24;
+
+    // Totals card (right)
+    this.card(tx, y, tw, cardH, 11);
+    let ry = y + 11;
+    for (const [k, v, color] of rows) {
+      this.label(k, tx + 16, ry, { size: 10.5, color: INK });
+      this.label(v, tx + tw - 16, ry, { size: 10.5, bold: true, color, align: 'right' });
+      ry += rowH;
+      this.pdf.setDrawColor(...CARD_LINE);
+      this.pdf.setLineWidth(0.6);
+    }
+    const by = y + cardH - 38;
+    this.gradientBox(tx, by, tw, 38, 10, ORANGE_2, ORANGE);
+    this.label('Total Amount', tx + 16, by + 11, { size: 12.5, bold: true, color: [255, 255, 255] });
+    this.label(`${amountText(d.grandTotal)} EGP`, tx + tw - 16, by + 8.5, { size: 17, bold: true, color: [255, 255, 255], align: 'right' });
+    return y + Math.max(cardH, notesH);
   }
 
-  /** Separately billed items (not part of the total), e.g. hosting & domain in USD. */
+  /** Separately billed items (e.g. hosting in USD), not part of the total. */
   extras(y: number): number {
     const x = this.doc.extras;
     if (!x) return y;
-    y = this.ensure(y, 90);
-    this.spaced(x.title || 'ADDITIONAL ITEMS', M, y, { size: 10, bold: true, color: NAVY, spacing: 1.25 });
-    const items = x.items.map((it) => ({ title: it.title, details: it.details, amount: currencyAmount(it.amount, x.currency) }));
-    y = this.rows(y + 19.5, items, `AMOUNT (${x.currency})`);
-    if (x.note) y = this.text(x.note, M, y + 10.5, PAGE_W - M * 2, { size: 8.4, color: FAINT, align: 'auto', lineHeight: 1.5 });
+    y = this.fits(y, 110);
+    this.label(x.title || 'Additional Items', MX, y, { size: 12, bold: true, color: NAVY });
+    this.label('Billed separately — not included in the total', PAGE_W - MX, y + 2, { size: 8.5, color: GREY, align: 'right' });
+    y = this.table(y + 22, x.items, x.currency, this.doc.items.length);
+    if (x.note) y = this.text(x.note, MX, y + 8, CW, { size: 8.6, color: GREY, align: 'auto', lineHeight: 1.45 });
     return y;
   }
 
-  /** Small heading + paragraph (notes, terms). */
-  note(title: string, body: string, y: number): number {
-    const o: TextOpts = { size: 9.2, color: INK, lineHeight: 1.55 };
-    const lines = this.lines(body, PAGE_W - M * 2, o);
-    y = this.ensure(y, 20 + this.lineH(o) * Math.min(lines.length, 3));
-    this.spaced(title, M, y, { size: 10, bold: true, color: NAVY, spacing: 1.25 });
-    y += 18;
-    const lh = this.lineH(o);
-    for (const line of lines) {
-      if (y + lh > PAGE_H - FOOTER_H - 14) y = this.newPage();
+  terms(y: number): number {
+    const o: TextOpts = { size: 9.4, color: INK, lineHeight: 1.5 };
+    const lines = this.lines(this.doc.terms, CW, o);
+    y = this.fits(y, 30 + Math.min(lines.length, 3) * this.lineH(o));
+    this.label('Terms & Conditions', MX, y, { size: 12, bold: true, color: NAVY });
+    y += 20;
+    for (const l of lines) {
+      if (y + this.lineH(o) > SAFE_BOTTOM) y = this.newPage();
       this.setText(o);
-      const rtl = line.direction === 'rtl';
-      this.pdf.text(line.text, rtl ? PAGE_W - M : M, y, { baseline: 'top', align: rtl ? 'right' : 'left' });
-      y += lh;
+      const rtl = l.direction === 'rtl';
+      this.pdf.text(l.text, rtl ? PAGE_W - MX : MX, y, { baseline: 'top', align: rtl ? 'right' : 'left' });
+      y += this.lineH(o);
     }
     return y;
+  }
+
+  // ---------- payment methods ----------
+
+  paymentMethods(y: number): number {
+    const p = this.company.payment;
+    if (!p) return y;
+    type Col = { icon: string; color: string; title: string; lines: string[]; weight: number };
+    const cols: Col[] = [];
+    if (p.wallet?.enabled && p.wallet.number) cols.push({ icon: 'smartphone', color: '#E60000', title: p.wallet.label || 'Wallet', lines: [p.wallet.number], weight: 1 });
+    if (p.instapay?.enabled && (p.instapay.phone || p.instapay.handle)) {
+      cols.push({
+        icon: 'smartphone',
+        color: '#7C3AED',
+        title: 'InstaPay',
+        lines: [p.instapay.phone, p.instapay.handle ? `@${p.instapay.handle.replace(/^@/, '')}` : ''].filter(Boolean),
+        weight: 1,
+      });
+    }
+    if (p.bank?.enabled && (p.bank.accountNumber || p.bank.iban)) {
+      cols.push({
+        icon: 'bank',
+        color: hex(ORANGE),
+        title: 'Bank Transfer',
+        lines: [
+          p.bank.bankName,
+          p.bank.holder ? `Name: ${p.bank.holder}` : '',
+          p.bank.accountNumber ? `A/C: ${p.bank.accountNumber}` : '',
+          p.bank.iban ? `IBAN: ${p.bank.iban}` : '',
+        ].filter(Boolean),
+        weight: 2.4,
+      });
+    }
+    if (p.cash?.enabled) cols.push({ icon: 'cash', color: '#16A34A', title: 'Cash', lines: [p.cash.note].filter(Boolean), weight: 1 });
+    if (!cols.length) return y;
+
+    const lineO: TextOpts = { size: 8.8, color: INK, lineHeight: 1.35 };
+    const totalWeight = cols.reduce((s, c) => s + c.weight, 0);
+    const innerW = CW - 24;
+    const widths = cols.map((c) => (innerW * c.weight) / totalWeight);
+    const contentH = Math.max(
+      ...cols.map((c, i) => 15 + c.lines.reduce((s, l) => s + this.measure(l, widths[i] - 46, lineO), 0)),
+    );
+    const cardH = contentH + 24;
+    y = this.fits(y, 28 + cardH);
+
+    this.icon('wallet', hex(ORANGE), MX, y, 20);
+    this.label('Payment Methods', MX + 28, y + 1, { size: 13.5, bold: true, color: NAVY });
+    const hw = 28 + this.width('Payment Methods', 13.5, true) + 14;
+    this.pdf.setDrawColor(...CARD_LINE);
+    this.pdf.setLineWidth(0.8);
+    this.pdf.line(MX + hw, y + 10, PAGE_W - MX, y + 10);
+    y += 27;
+
+    this.card(MX, y, CW, cardH, 11);
+    let x = MX + 12;
+    cols.forEach((c, i) => {
+      const w = widths[i];
+      this.icon(c.icon, c.color, x + 8, y + 14, 26);
+      this.label(c.title, x + 44, y + 11, { size: 10.5, bold: true, color: INK });
+      let ly = y + 26;
+      for (const l of c.lines) ly = this.text(l, x + 44, ly, w - 46, { ...lineO, align: 'left' });
+      x += w;
+      if (i < cols.length - 1) {
+        this.pdf.setDrawColor(...CARD_LINE);
+        this.pdf.setLineWidth(0.7);
+        this.pdf.line(x, y + 12, x, y + cardH - 12);
+      }
+    });
+    return y + cardH;
   }
 }
