@@ -4,6 +4,9 @@ import { DocumentService } from './document.service';
 import type { PdfGeneratorService } from './pdf-generator.service';
 import { UiService, errorMessage } from './ui.service';
 import { safeFileName, saveBlob } from '../../shared/utilities/file.utils';
+import { I18nService } from '../i18n/i18n.service';
+
+export type ExportFormat = 'pdf' | 'png';
 
 export interface PdfPreviewState {
   url: string;
@@ -19,6 +22,7 @@ export class DocumentActionsService {
   private pdfService: PdfGeneratorService | null = null;
   private readonly documents = inject(DocumentService);
   private readonly ui = inject(UiService);
+  private readonly i18n = inject(I18nService);
 
   readonly preview = signal<PdfPreviewState | null>(null);
   readonly busy = signal(false);
@@ -35,28 +39,47 @@ export class DocumentActionsService {
     });
   }
 
-  async downloadDocument(doc: AppDocument): Promise<boolean> {
-    const blob = await this.build(doc);
+  async downloadDocument(doc: AppDocument, format: ExportFormat = 'pdf'): Promise<boolean> {
+    const pdf = await this.build(doc);
+    if (!pdf) return false;
+    const blob = format === 'png' ? await this.toPng(pdf) : pdf;
     if (!blob) return false;
-    saveBlob(blob, pdfFileName(doc));
-    this.ui.success(`تم تحميل ملف PDF للمستند ${doc.number}`);
+    saveBlob(blob, fileName(doc, format));
+    this.ui.success(this.i18n.t('تم تحميل ملف {f} للمستند {n}', { f: format.toUpperCase(), n: doc.number }));
     return true;
   }
 
-  async downloadById(type: DocumentType, id: string): Promise<void> {
+  async downloadById(type: DocumentType, id: string, format: ExportFormat = 'pdf'): Promise<void> {
     const doc = await this.documents.get(type, id);
     if (!doc) {
-      this.ui.error('المستند غير موجود. ربما تم حذفه.');
+      this.ui.error(this.i18n.t('المستند غير موجود. ربما تم حذفه.'));
       return;
     }
-    await this.downloadDocument(doc);
+    await this.downloadDocument(doc, format);
   }
 
-  downloadPreview(): void {
+  async downloadPreview(format: ExportFormat = 'pdf'): Promise<void> {
     const p = this.preview();
     if (!p) return;
-    saveBlob(p.blob, p.fileName);
-    this.ui.success('تم تحميل ملف PDF');
+    const blob = format === 'png' ? await this.toPng(p.blob) : p.blob;
+    if (!blob) return;
+    saveBlob(blob, p.fileName.replace(/\.pdf$/, '.' + format));
+    this.ui.success(this.i18n.t('تم تحميل ملف {f}', { f: format.toUpperCase() }));
+  }
+
+  /** Renders the PDF pages to one PNG image (pdf.js, loaded on demand). */
+  private async toPng(pdf: Blob): Promise<Blob | null> {
+    this.busy.set(true);
+    try {
+      const { pdfToPng } = await import('../../shared/utilities/pdf-to-png');
+      return await pdfToPng(pdf);
+    } catch (err) {
+      console.error(err);
+      this.ui.error(this.i18n.t('تعذر تحويل الفاتورة لصورة PNG. جرّب تحميلها PDF.'));
+      return null;
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   closePreview(): void {
@@ -81,7 +104,7 @@ export class DocumentActionsService {
     } catch (err) {
       console.error(err);
       this.ui.error(
-        errorMessage(err, 'تعذر إنشاء ملف PDF. تأكد أن التطبيق فُتح مرة واحدة على الأقل وهو متصل بالإنترنت ليتم حفظ الخطوط.'),
+        errorMessage(err, this.i18n.t('تعذر إنشاء ملف PDF. تأكد أن التطبيق فُتح مرة واحدة على الأقل وهو متصل بالإنترنت ليتم حفظ الخطوط.')),
       );
       return null;
     } finally {
@@ -90,7 +113,11 @@ export class DocumentActionsService {
   }
 }
 
-export function pdfFileName(doc: AppDocument): string {
+export function fileName(doc: AppDocument, format: ExportFormat): string {
   const customer = doc.customer.name ? ` - ${doc.customer.name}` : '';
-  return `${safeFileName(`${doc.number}${customer}`)}.pdf`;
+  return `${safeFileName(`${doc.number}${customer}`)}.${format}`;
+}
+
+export function pdfFileName(doc: AppDocument): string {
+  return fileName(doc, 'pdf');
 }

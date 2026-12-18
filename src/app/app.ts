@@ -6,6 +6,9 @@ import { filter, map } from 'rxjs';
 import { CompanySettingsService } from './core/services/company-settings.service';
 import { IndexedDbService } from './core/services/indexed-db.service';
 import { UiService } from './core/services/ui.service';
+import { AuthService } from './core/auth/auth.service';
+import { I18nService } from './core/i18n/i18n.service';
+import { TPipe } from './core/i18n/t.pipe';
 import { IconComponent } from './shared/components/icon.component';
 import { ConfirmDialogComponent, PdfPreviewComponent, ToastsComponent } from './shared/components/overlays';
 
@@ -19,7 +22,7 @@ interface NavItem {
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, IconComponent, ConfirmDialogComponent, ToastsComponent, PdfPreviewComponent],
+  imports: [RouterOutlet, RouterLink, IconComponent, ConfirmDialogComponent, ToastsComponent, PdfPreviewComponent, TPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(window:online)': 'online.set(true)',
@@ -29,20 +32,23 @@ interface NavItem {
     @if (idb.fatalError(); as message) {
       <div class="sticky top-0 z-[70] flex items-center gap-3 bg-red-700 px-4 py-3 text-white" role="alert">
         <app-icon name="alert" />
-        <span class="flex-1">{{ message }}</span>
-        <button type="button" class="rounded-lg bg-white/15 px-3 py-1.5 font-semibold" (click)="reload()">إعادة التحميل</button>
+        <span class="flex-1">{{ message | t }}</span>
+        <button type="button" class="rounded-lg bg-white/15 px-3 py-1.5 font-semibold" (click)="reload()">{{ 'إعادة التحميل' | t }}</button>
       </div>
     }
 
+    @if (!auth.loggedIn()) {
+      <router-outlet />
+    } @else {
     <!-- Mobile / tablet top bar -->
     <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur lg:hidden">
       <a routerLink="/" class="flex min-w-0 flex-1 items-center gap-3">
         @if (settings()?.logo) {
           <img [src]="settings()!.logo" alt="Benzed X" class="h-10 w-auto object-contain" />
         }
-        <span class="truncate text-sm font-bold text-navy">Benzed X — الفواتير</span>
+        <span class="truncate text-sm font-bold text-navy">{{ 'Benzed X — الفواتير' | t }}</span>
       </a>
-      <button type="button" class="btn-icon" (click)="menuOpen.set(true)" aria-label="فتح القائمة" [attr.aria-expanded]="menuOpen()">
+      <button type="button" class="btn-icon" (click)="menuOpen.set(true)" [attr.aria-label]="'فتح القائمة' | t" [attr.aria-expanded]="menuOpen()">
         <app-icon name="menu" [size]="24" />
       </button>
     </header>
@@ -53,19 +59,20 @@ interface NavItem {
 
     <aside
       class="fixed inset-y-0 start-0 z-50 flex w-72 flex-col border-e border-slate-200 bg-white transition-transform duration-200 lg:translate-x-0"
-      [class.translate-x-full]="!menuOpen()"
-      aria-label="القائمة الرئيسية"
+      [class.translate-x-full]="!menuOpen() && i18n.isAr()"
+      [class.-translate-x-full]="!menuOpen() && !i18n.isAr()"
+      [attr.aria-label]="'القائمة الرئيسية' | t"
     >
       <div class="flex items-start justify-between p-5 pb-3">
         <a routerLink="/" class="flex w-full flex-col items-center rounded-2xl border border-slate-100 bg-white px-4 py-4 shadow-sm">
           @if (settings()?.logo) {
-            <img [src]="settings()!.logo" alt="شعار Benzed X" class="h-20 w-auto max-w-full object-contain" />
+            <img [src]="settings()!.logo" [attr.alt]="'شعار Benzed X' | t" class="h-20 w-auto max-w-full object-contain" />
           }
           <span class="mt-2 text-center text-xs font-semibold leading-5 text-slate-500" dir="auto">
             {{ settings()?.nameEn || 'Benzed X Marketing' }}
           </span>
         </a>
-        <button type="button" class="btn-icon -me-2 ms-1 lg:hidden" (click)="menuOpen.set(false)" aria-label="إغلاق القائمة">
+        <button type="button" class="btn-icon -me-2 ms-1 lg:hidden" (click)="menuOpen.set(false)" [attr.aria-label]="'إغلاق القائمة' | t">
           <app-icon name="close" />
         </button>
       </div>
@@ -79,17 +86,26 @@ interface NavItem {
             [attr.aria-current]="isActive(item) ? 'page' : null"
           >
             <app-icon [name]="item.icon" [size]="20" />
-            <span>{{ item.label }}</span>
+            <span>{{ item.label | t }}</span>
           </a>
         }
       </nav>
 
-      <div class="border-t border-slate-100 px-5 py-4 text-xs text-slate-500">
-        <p class="flex items-center gap-2">
+      <div class="grid grid-cols-2 gap-2 border-t border-slate-100 px-3 pt-3">
+        <button type="button" id="langToggle" class="btn btn-ghost px-2 text-sm" (click)="i18n.toggle()" [attr.aria-label]="'تغيير اللغة' | t">
+          <app-icon name="globe" [size]="18" /> {{ i18n.isAr() ? 'English' : 'عربي' }}
+        </button>
+        <button type="button" id="logoutBtn" class="btn btn-ghost px-2 text-sm hover:text-red-700" (click)="logout()">
+          <app-icon name="logout" [size]="18" /> {{ 'خروج' | t }}
+        </button>
+      </div>
+      <div class="px-5 py-3 text-xs text-slate-500">
+        <p class="truncate" dir="ltr" [style.text-align]="i18n.isAr() ? 'right' : 'left'">{{ auth.email() }}</p>
+        <p class="mt-1 flex items-center gap-2">
           <app-icon [name]="online() ? 'online' : 'offline'" [size]="16" [class]="online() ? 'text-emerald-600' : 'text-amber-600'" />
-          {{ online() ? 'متصل — التطبيق يعمل أيضاً بدون إنترنت' : 'بدون إنترنت — كل الوظائف متاحة' }}
+          {{ (online() ? 'متصل — التطبيق يعمل أيضاً بدون إنترنت' : 'بدون إنترنت — كل الوظائف متاحة') | t }}
         </p>
-        <p class="mt-1">البيانات محفوظة على هذا الجهاز</p>
+        <p class="mt-1">{{ 'البيانات محفوظة على هذا الجهاز' | t }}</p>
       </div>
     </aside>
 
@@ -98,6 +114,7 @@ interface NavItem {
         <router-outlet />
       </div>
     </main>
+    }
 
     <app-pdf-preview />
     <app-confirm-dialog />
@@ -110,6 +127,8 @@ export class App {
   private readonly router = inject(Router);
   private readonly ui = inject(UiService);
   private readonly swUpdate = inject(SwUpdate);
+  protected readonly auth = inject(AuthService);
+  protected readonly i18n = inject(I18nService);
 
   protected readonly menuOpen = signal(false);
   protected readonly online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -139,7 +158,7 @@ export class App {
       this.swUpdate.versionUpdates
         .pipe(filter((e): e is VersionReadyEvent => e.type === 'VERSION_READY'), takeUntilDestroyed())
         .subscribe(() =>
-          this.ui.toast('يتوفر تحديث جديد للتطبيق', 'info', { label: 'تحديث الآن', run: () => this.reload() }, 0),
+          this.ui.toast(this.i18n.t('يتوفر تحديث جديد للتطبيق'), 'info', { label: this.i18n.t('تحديث الآن'), run: () => this.reload() }, 0),
         );
       this.swUpdate.unrecoverable.pipe(takeUntilDestroyed()).subscribe(() => this.reload());
     }
@@ -148,6 +167,11 @@ export class App {
   protected isActive(item: NavItem): boolean {
     const path = (this.url() ?? '/').split(/[?#]/)[0];
     return item.match === '/' ? path === '/' : path.startsWith(item.match);
+  }
+
+  protected logout(): void {
+    this.auth.logout();
+    void this.router.navigateByUrl('/login');
   }
 
   protected reload(): void {

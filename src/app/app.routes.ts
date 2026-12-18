@@ -1,6 +1,17 @@
 import { Routes } from '@angular/router';
+import { authGuard, guestGuard } from './core/auth/auth.guard';
 
 export const routes: Routes = [
+  {
+    path: 'login',
+    title: 'Benzed X',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./features/login/login.component').then((m) => m.LoginComponent),
+  },
+  {
+    path: '',
+    canActivateChild: [authGuard],
+    children: [
   {
     path: '',
     pathMatch: 'full',
@@ -26,6 +37,8 @@ export const routes: Routes = [
     title: 'إعدادات الشركة | Benzed X',
     loadComponent: () =>
       import('./features/company-settings/company-settings.component').then((m) => m.CompanySettingsComponent),
+  },
+    ],
   },
   { path: '**', redirectTo: '' },
 ];

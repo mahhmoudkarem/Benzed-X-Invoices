@@ -36,6 +36,16 @@
           "/**/*.(svg|png|jpg|jpeg|webp|ico)"
         ]
       }
+    },
+    {
+      "name": "pdfjs",
+      "installMode": "prefetch",
+      "updateMode": "prefetch",
+      "resources": {
+        "files": [
+          "/pdfjs/**"
+        ]
+      }
     }
   ]
 }

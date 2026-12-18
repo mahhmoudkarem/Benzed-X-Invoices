@@ -38,8 +38,12 @@ export interface CompanySettings {
   wordmarkSub: string;
   /** Header tagline, e.g. "Digital Marketing Agency". */
   tagline: string;
+  taglineAr: string;
   /** Header services line, e.g. "Strategy • Content • Media Buying • Growth". */
   servicesLine: string;
+  servicesLineAr: string;
+  /** Notes pre-filled on new Arabic invoices. */
+  defaultNotesAr: string;
   payment: PaymentSettings;
   /** Ready-made services offered in the item dropdown. */
   servicesCatalog: CatalogService[];
@@ -73,7 +77,9 @@ export interface CompanySnapshot {
   wordmarkAccent: string;
   wordmarkSub: string;
   tagline: string;
+  taglineAr: string;
   servicesLine: string;
+  servicesLineAr: string;
   payment: PaymentSettings;
   signature: SignatureSettings;
   capturedAt: string;
@@ -82,9 +88,9 @@ export interface CompanySnapshot {
 /** Payment methods printed at the bottom of invoices. */
 export interface PaymentSettings {
   instapay: { enabled: boolean; phone: string; handle: string };
-  wallet: { enabled: boolean; label: string; number: string };
+  wallet: { enabled: boolean; label: string; labelAr: string; number: string };
   bank: { enabled: boolean; bankName: string; holder: string; accountNumber: string; iban: string };
-  cash: { enabled: boolean; note: string };
+  cash: { enabled: boolean; note: string; noteAr: string };
 }
 
 /** A ready-made service in the dropdown. */
@@ -92,6 +98,9 @@ export interface CatalogService {
   id: string;
   title: string;
   description: string;
+  /** Arabic name / description used on Arabic invoices. */
+  titleAr: string;
+  descriptionAr: string;
   icon: string;
   /** Default unit price (0 = enter it each time). */
   unitPrice: number;
@@ -138,9 +147,13 @@ export interface ExtraSection {
   note: string;
 }
 
+export type DocLang = 'ar' | 'en';
+
 export interface AppDocument {
   id: string;
   type: DocumentType;
+  /** Language of the printed document (labels, layout direction). */
+  lang: DocLang;
   number: string;
   /** Document date, ISO yyyy-mm-dd. */
   date: string;

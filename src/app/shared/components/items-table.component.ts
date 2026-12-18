@@ -8,6 +8,7 @@ import { ItemGroup, ItemsArray, createItemGroup, itemAmount } from '../utilities
 import { SERVICE_ICONS, guessServiceIcon } from '../utilities/pdf-icons';
 import { CatalogService } from '../../core/models/document.models';
 import { UiService } from '../../core/services/ui.service';
+import { TPipe } from '../../core/i18n/t.pipe';
 
 /**
  * Service lines editor: pick a ready-made service from the dropdown (or type one),
@@ -15,7 +16,7 @@ import { UiService } from '../../core/services/ui.service';
  */
 @Component({
   selector: 'app-items-table',
-  imports: [ReactiveFormsModule, IconComponent, DecimalInputDirective, AutoGrowDirective, EgpPipe],
+  imports: [ReactiveFormsModule, IconComponent, DecimalInputDirective, AutoGrowDirective, EgpPipe, TPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="divide-y divide-slate-100 rounded-xl border border-slate-200">
@@ -29,58 +30,58 @@ import { UiService } from '../../core/services/ui.service';
             <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem]">
               @if (catalog().length) {
                 <div>
-                  <label class="sr-only" [for]="idPrefix() + 'pick-' + i">اختر خدمة جاهزة</label>
+                  <label class="sr-only" [for]="idPrefix() + 'pick-' + i">{{ 'اختر خدمة جاهزة' | t }}</label>
                   <select
                     class="input border-royal/40 bg-royal/5 font-semibold text-navy"
                     [id]="idPrefix() + 'pick-' + i"
                     (change)="pick(row, $any($event.target))"
                   >
-                    <option value="">⬇ اختر خدمة من القائمة…</option>
+                    <option value="">{{ '⬇ اختر خدمة من القائمة…' | t }}</option>
                     @for (s of catalog(); track s.id) {
-                      <option [value]="s.id">{{ s.title }}{{ s.unitPrice ? ' — ' + s.unitPrice + ' ج.م' : '' }}</option>
+                      <option [value]="s.id">{{ lang() === 'ar' ? s.titleAr || s.title : s.title }}{{ s.unitPrice ? ' — ' + (s.unitPrice | egp) : '' }}</option>
                     }
                   </select>
                 </div>
               }
               <div [class.sm:col-span-2]="!catalog().length">
-                <label class="sr-only" [for]="idPrefix() + 'icon-' + i">الأيقونة في الفاتورة</label>
-                <select class="input text-sm" [id]="idPrefix() + 'icon-' + i" formControlName="icon" title="الأيقونة في الفاتورة">
-                  <option value="">أيقونة تلقائية</option>
+                <label class="sr-only" [for]="idPrefix() + 'icon-' + i">{{ 'الأيقونة في الفاتورة' | t }}</label>
+                <select class="input text-sm" [id]="idPrefix() + 'icon-' + i" formControlName="icon" [attr.title]="'الأيقونة في الفاتورة' | t">
+                  <option value="">{{ 'أيقونة تلقائية' | t }}</option>
                   @for (ic of icons; track ic.key) {
-                    <option [value]="ic.key">{{ ic.label }}</option>
+                    <option [value]="ic.key">{{ ic.label | t }}</option>
                   }
                 </select>
               </div>
             </div>
-            <label class="sr-only" [for]="idPrefix() + 'title-' + i">اسم الخدمة</label>
+            <label class="sr-only" [for]="idPrefix() + 'title-' + i">{{ 'اسم الخدمة' | t }}</label>
             <input
               class="input font-semibold"
               [id]="idPrefix() + 'title-' + i"
               formControlName="title"
               dir="auto"
-              [placeholder]="titlePlaceholder()"
+              [placeholder]="titlePlaceholder() | t"
               [class.input-error]="showErrors() && !row.controls.title.value.trim()"
             />
-            <label class="sr-only" [for]="idPrefix() + 'details-' + i">الوصف</label>
+            <label class="sr-only" [for]="idPrefix() + 'details-' + i">{{ 'الوصف' | t }}</label>
             <textarea
               appAutoGrow
               class="input min-h-11 resize-none text-sm leading-6 text-slate-700"
               [id]="idPrefix() + 'details-' + i"
               formControlName="details"
               dir="auto"
-              placeholder="وصف مختصر تحت اسم الخدمة (اختياري)"
+              [placeholder]="'وصف مختصر تحت اسم الخدمة (اختياري)' | t"
             ></textarea>
             <div class="grid grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2">
               <div>
-                <label class="field-label" [for]="idPrefix() + 'qty-' + i">الكمية</label>
+                <label class="field-label" [for]="idPrefix() + 'qty-' + i">{{ 'الكمية' | t }}</label>
                 <input appDecimalInput class="input px-2 text-center font-semibold" [id]="idPrefix() + 'qty-' + i" formControlName="quantity" placeholder="1" />
               </div>
               <div>
-                <label class="field-label" [for]="idPrefix() + 'price-' + i">سعر الوحدة ({{ currency() }})</label>
+                <label class="field-label" [for]="idPrefix() + 'price-' + i">{{ 'سعر الوحدة ({c})' | t: { c: currency() } }}</label>
                 <input appDecimalInput class="input text-left font-semibold" [id]="idPrefix() + 'price-' + i" formControlName="unitPrice" placeholder="0" />
               </div>
               <div>
-                <span class="field-label">الإجمالي</span>
+                <span class="field-label">{{ 'الإجمالي' | t }}</span>
                 <div class="flex h-11 items-center justify-end rounded-xl bg-mist px-3 font-bold text-navy tabular-nums" dir="ltr">
                   {{ total(row) | egp: false }}
                 </div>
@@ -89,7 +90,7 @@ import { UiService } from '../../core/services/ui.service';
           </div>
 
           <div class="flex justify-center">
-            <button type="button" class="btn-icon text-slate-400 hover:text-red-700" (click)="remove(i)" [attr.aria-label]="'حذف البند ' + (i + 1)">
+            <button type="button" class="btn-icon text-slate-400 hover:text-red-700" (click)="remove(i)" [attr.aria-label]="'حذف البند {n}' | t: { n: i + 1 }">
               <app-icon name="trash" [size]="18" />
             </button>
           </div>
@@ -99,9 +100,9 @@ import { UiService } from '../../core/services/ui.service';
 
     <div class="mt-3 flex flex-wrap items-center gap-3">
       <button type="button" class="btn btn-secondary" (click)="add()">
-        <app-icon name="plus" [size]="18" /> إضافة بند
+        <app-icon name="plus" [size]="18" /> {{ 'إضافة بند' | t }}
       </button>
-      <span class="text-sm text-slate-500">اختار من القائمة أو اكتب خدمة جديدة. الأرقام بالعربي أو الإنجليزي.</span>
+      <span class="text-sm text-slate-500">{{ 'اختار من القائمة أو اكتب خدمة جديدة. الأرقام بالعربي أو الإنجليزي.' | t }}</span>
     </div>
   `,
 })
@@ -113,6 +114,8 @@ export class ItemsTableComponent {
   /** Ready-made services for the dropdown (empty = no dropdown). */
   readonly catalog = input<CatalogService[]>([]);
   readonly currency = input('EGP');
+  /** Language of the document: picks the Arabic or English name from the catalog. */
+  readonly lang = input<'ar' | 'en'>('en');
   /** Prefix for element ids when two tables are on the same page. */
   readonly idPrefix = input('');
   readonly titlePlaceholder = input('أو اكتب اسم الخدمة');
@@ -132,8 +135,8 @@ export class ItemsTableComponent {
     select.value = '';
     if (!service) return;
     row.patchValue({
-      title: service.title,
-      details: service.description,
+      title: this.lang() === 'ar' ? service.titleAr || service.title : service.title,
+      details: this.lang() === 'ar' ? service.descriptionAr || service.description : service.description,
       icon: service.icon || guessServiceIcon(service.title),
       quantity: row.controls.quantity.value || '1',
       unitPrice: service.unitPrice ? String(service.unitPrice) : row.controls.unitPrice.value,

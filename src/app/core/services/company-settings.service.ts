@@ -66,7 +66,9 @@ export class CompanySettingsService {
       wordmarkAccent: s.wordmarkAccent,
       wordmarkSub: s.wordmarkSub,
       tagline: s.tagline,
+      taglineAr: s.taglineAr,
       servicesLine: s.servicesLine,
+      servicesLineAr: s.servicesLineAr,
       payment: structuredClone(s.payment),
       signature: { ...s.signature },
       capturedAt: new Date().toISOString(),
@@ -99,7 +101,7 @@ export class CompanySettingsService {
     return {
       id: 'company',
       nameEn: 'Benzed X Marketing',
-      nameAr: 'بــنـــزيـــد',
+      nameAr: 'بنزيد إكس ماركتنج',
       address: '',
       phone: '01011287641',
       email: 'benzedx@outlook.com',
@@ -114,7 +116,10 @@ export class CompanySettingsService {
       wordmarkAccent: 'X',
       wordmarkSub: 'Marketing',
       tagline: 'Digital Marketing Agency',
+      taglineAr: 'وكالة تسويق رقمي',
       servicesLine: 'Strategy • Content • Media Buying • Growth',
+      servicesLineAr: 'استراتيجية • محتوى • ميديا باينج • نمو',
+      defaultNotesAr: 'جميع الأسعار بالجنيه المصري.',
       payment: defaultPayment(),
       servicesCatalog: DEFAULT_SERVICES.map((x) => ({ ...x })),
       defaultTaxEnabled: true,
@@ -145,11 +150,16 @@ export class CompanySettingsService {
       ...s,
       payment: {
         instapay: { ...base.payment.instapay, ...(p?.instapay ?? {}) },
-        wallet: { ...base.payment.wallet, ...(p?.wallet ?? {}) },
+        // Vodafone Cash and cash-at-office were added later: switch them on for settings saved before that.
+        wallet: p?.wallet && 'labelAr' in p.wallet ? { ...base.payment.wallet, ...p.wallet } : base.payment.wallet,
         bank: { ...base.payment.bank, ...(p?.bank ?? {}) },
-        cash: { ...base.payment.cash, ...(p?.cash ?? {}) },
+        cash: p?.cash && 'noteAr' in p.cash ? { ...base.payment.cash, ...p.cash } : base.payment.cash,
       },
-      servicesCatalog: Array.isArray(s.servicesCatalog) ? s.servicesCatalog : base.servicesCatalog,
+      // Older saved lists have no Arabic names: take them from the default list (same id).
+      servicesCatalog: (Array.isArray(s.servicesCatalog) ? s.servicesCatalog : base.servicesCatalog).map((x) => {
+        const d = DEFAULT_SERVICES.find((ds) => ds.id === x.id);
+        return { ...x, titleAr: x.titleAr ?? d?.titleAr ?? '', descriptionAr: x.descriptionAr ?? d?.descriptionAr ?? '' };
+      }),
       signature: { ...base.signature, ...(s.signature ?? {}) },
       id: 'company',
       currency: 'EGP',
@@ -161,7 +171,7 @@ export class CompanySettingsService {
 export function defaultPayment(): PaymentSettings {
   return {
     instapay: { enabled: true, phone: '01011287641', handle: 'mohamedemad1611' },
-    wallet: { enabled: false, label: 'Vodafone Cash', number: '' },
+    wallet: { enabled: true, label: 'Vodafone Cash', labelAr: 'فودافون كاش', number: '01011287641' },
     bank: {
       enabled: true,
       bankName: 'Mashreq Bank',
@@ -169,6 +179,6 @@ export function defaultPayment(): PaymentSettings {
       accountNumber: '059102033892',
       iban: 'EG500046010200000059102033892',
     },
-    cash: { enabled: false, note: 'At our office' },
+    cash: { enabled: true, note: 'At our office', noteAr: 'في المكتب' },
   };
 }

@@ -30,7 +30,8 @@ export class DocumentService {
 
   async get(type: DocumentType, id: string): Promise<AppDocument | undefined> {
     const db = await this.idb.db();
-    return (await db.get(DOCUMENT_TYPES[type].store, id)) as AppDocument | undefined;
+    const doc = (await db.get(DOCUMENT_TYPES[type].store, id)) as AppDocument | undefined;
+    return doc && !doc.lang ? { ...doc, lang: 'en' } : doc;
   }
 
   async isNumberTaken(type: DocumentType, number: string, excludeId?: string): Promise<boolean> {
@@ -147,6 +148,7 @@ export class DocumentService {
     const c = doc.customer;
     return {
       ...doc,
+      lang: doc.lang === 'ar' ? 'ar' : 'en',
       number: doc.number.trim(),
       dueDate: doc.dueDate ?? '',
       customer: {
